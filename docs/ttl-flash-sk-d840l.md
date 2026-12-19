@@ -133,7 +133,7 @@ reset
 | 原厂分区 | `boot 2M@0`、`kernel0 6M@0x200000`、`kernel1 6M@0x800000`、`usercfg 10M@0xe00000`、`others 1M@0x1800000`、`wlan 4M@0x1900000`、`parameter tags 3M@0x1d00000`、`rootfs0 46M@0x2000000`、`rootfs1 46M@0x4e00000`、`awifi 4M@0x7c00000`、`framework0 16M@0x8000000`、`framework1 16M@0x9000000`、`apps 96M@0xa000000` |
 | 2.5G | `RTL8226/RTL8221B` C45 @ **MDIO1 PHY5**（原厂 `uni-phy = <0xa 0xb 0xc 0xd 0x5 0x1c 0x2>`、`mdio_8226_id=<0x1>`），架构 A：`&nppt` 直连 → `lan1` |
 | 1G | 内部 GE PHY `0xb..0xd` @ MDIO0 → `lan2..lan4` |
-| 光口 | `GN28L97`（原厂 `optical_info_vendor="GN28L97"`）@ `&pon_i2c`（`gpio0.7/0.8`）；**`opsd = gpio2.1` 高有效**（原厂 `opsd-gpio = <0x15 0x1 0x0>`，与 D849N-CU 相反）；`txp = gpio2.2` 低有效为全仓库约定值，原厂 DTB 无 `txp` 属性（只有 `pon_ben`=p2-2、`pon_txsd`=p2-3） |
+| 光口 | `GN28L97`（原厂 `optical_info_vendor="GN28L97"`）@ `&pon_i2c`（`gpio0.7/0.8`）；**`opsd = gpio2.1` 高有效**（原厂 `opsd-gpio = <0x15 0x1 0x0>`，与 D849N-CU 相反）；原厂 DTB **无 `txp` 属性**（p2-2 只做 `pon_ben`、p2-3 做 `pon_txsd`），DTS 据此不带 `txp-gpios` |
 | 按键 | `reset = gpio0.0`、`wps = gpio1.7`、`wlan = gpio1.6`（无射频，DTS 未绑定） |
 | 面板灯 | `PWR gpio0.10`(默认亮)、`PON gpio3.15`、`LOS gpio0.9`、`NET gpio1.8`、`LAN1 = RTL8226 LED0`、`LAN2..4 gpio4.3..4.5`、`WLAN gpio4.1`(本外壳无此窗，未绑定)、"USB"窗口 `gpio0.13`、"电话"窗口 `gpio2.3` |
 | 原厂服务 | web `192.168.1.1:8080`、telnet 23、22 dropbear、443、21 vsftpd；7547 关 |
@@ -143,11 +143,37 @@ reset
 ## 六、已知差异与待实机确认项
 
 1. **`opsd` 极性**：本机原厂 DTB 是 `gpio2.1` **高有效**（`opsd-gpio` flag 0），与 D849N-CU 的低有效相反；若光口不上电 / 常发光，先查这一项。
-2. **`txp` 引脚未证实**：`txp-gpios = <&gpio2 2>` 是照 `sk-d840n` / `sk-d847n` / `f7005tv3` / `d849n-cu` 的仓库约定写的，本机原厂 DTB 没有该属性，且 `p2-2` 同时被 `pon_ben` 功能复用。PON 不上时优先怀疑这里（可试删掉 `txp-gpios`、只留 `opsd-gpios`）。
+2. **`txp` 已从 DTS 删除**：原厂 DTB 没有 `txp` 属性，且 `p2-2` 被 `pon_ben` 功能复用（`pinctrl-0 = <&pon_ben_pins>`）；驱动里 `txp` 是 optional，因此先不带它起，只有在实机证明激光器时序需要时才加回。
+
 3. **2.5G PHY 地址固定 5**（MDIO1），不要照抄 G7615AV5 的 `@1`。
 4. **无 Wi-Fi**：`&pcie0/1`、`&msi0/1`、`&woe` 全部 `disabled`，也不预留原厂的 32 MiB `woe-ddr`，让 `ZFP` 槽位保持 IDLE。
 5. **LED 表**：`gpio4.1`（WLAN 窗）本外壳无射频、不绑；`gpio4.2`、`gpio1.5` 未绑。`gpio0.13` → "USB"窗口、`gpio2.3` → "电话"窗口的映射来自同外壳 D849N-CU 的面板实测（原厂名字表写的是 `usb1=gpio2.3` / `phone1=gpio1.5` / `wps=gpio0.13`），**本机面板尚未肉眼确认**：插 U 盘看灯，不准就 `echo 1 > /sys/class/leds/*/brightness` 逐个试。
 6. **闪存频率**：本 DTS 用 50 MHz（原厂 104 MHz）。若实测读写稳定想提速，把 `&spifc` 与 `flash@0` 两处 `spi-max-frequency` 改成 `<104000000>`。
+
+---
+
+## 七、光口校准备份（刷机前必看）
+
+本机 `/usercfg`（原厂 `mtd5`，10 MiB）里存着光模块校准的备份，**会被 `kernel` 槽合并擦掉**：
+
+```
+/usercfg/userconfig/GN28L95_datas_backup/UX3361.ini        25,199 B
+/usercfg/userconfig/GN28L95_datas_backup/BOB_CHIP_SELECT   "current : 2"
+/usercfg/userconfig/GN28L95_datas_backup/userconfig_md5sum.txt
+```
+
+`/wlan`（`mtd7`，4 MiB）里是同一份表的主副本（`GN28L95_datas/UX3361.ini` + `wlan_md5sum.txt` + `age.txt`），
+两份 `UX3361.ini` 的 MD5 都是 `4c9faf30f3726d53e348b21e915311a4`，与原厂两个自校验文件一致。
+
+刷机影响：
+
+| 分区 | 刷 ZWRT 后 | 校准数据 |
+| :--- | :--- | :--- |
+| `kernel` 22 MiB（含原 `usercfg`） | **整段被擦** | `GN28L95_datas_backup` 消失（PC 备份里有） |
+| `wlan` 4 MiB | 不动（RO） | 主副本保留 |
+| `parameter tags` 3 MiB | 不动（RO） | MAC/SN/LOID 保留 |
+
+已单独整理的光校准包：`P:\SK-D840\backup\optical-calib\`（`wlan/`、`usercfg/`、`tagparam/` 解包 + `raw/` 三个分区镜像 + `MD5SUMS.txt` + `README.md`）。恢复命令见该目录 README。
 
 ---
 
