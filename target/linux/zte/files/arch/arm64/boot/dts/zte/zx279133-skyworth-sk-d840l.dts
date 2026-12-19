@@ -33,9 +33,9 @@
  *              &pon_i2c (I2C0 pads p0-6/p0-7 = gpio0.7/0.8);
  *              opsd = gpio2.1 ACTIVE HIGH (stock `opsd-gpio = <0x15 0x1 0x0>`,
  *              i.e. flag 0 - the opposite of the SK-D849N CU);
- *              txp = gpio2.2 ACTIVE LOW is the tree-wide convention, but this
- *              unit's stock DTB carries NO txp property: it only muxes p2-2 as
- *              `pon_ben` and p2-3 as `pon_txsd`. Treat txp as a live-test item.
+ *              NO txp property in the stock DTB: p2-2 is only muxed as
+ *              `pon_ben` and p2-3 as `pon_txsd`, so txp-gpios is deliberately
+ *              omitted until hardware shows the laser needs it.
  *  - USB:      Dual xHCI (&usb2 @ 0x15008000 and &usb3 @ 0x15010000)
  *  - Wi-Fi / VOIP: `wifi=nowifi` (no Wi-Fi radio); FXS/VOIP is present on the
  *              stock firmware (voice VLAN 45) but has no driver port here.
@@ -281,11 +281,17 @@
 };
 
 &pon_port {
-	/* txp: repo-wide convention (sk-d840n / sk-d847n / f7005tv3 / d849n-cu),
-	 * NOT described in this unit's stock DTB - verify laser/O5 behaviour on
-	 * hardware before trusting it. */
-	txp-gpios = <&gpio2 2 GPIO_ACTIVE_LOW>;
-	/* stock `opsd-gpio = <0x15 0x1 0x0>` -> gpio2.1, flag 0 = ACTIVE HIGH. */
+	/*
+	 * No txp-gpios: this unit's stock `pon_plat` carries NO txp property.
+	 * Stock muxes p2-2 as the `pon_ben` function (applied through
+	 * pinctrl-0 = <&pon_ben_pins> above), so claiming gpio2.2 as TX_DIS
+	 * both fights that mux and has no stock evidence behind it. The driver
+	 * treats txp as optional (devm_gpiod_get_optional); bring-up runs
+	 * without it and it can be added back only if O5/laser timing needs it.
+	 *
+	 * stock `opsd-gpio = <0x15 0x1 0x0>` -> gpio2.1, flag 0 = ACTIVE HIGH
+	 * (the opposite of every other board in this tree - verify on hardware).
+	 */
 	opsd-gpios = <&gpio2 1 GPIO_ACTIVE_HIGH>;
 };
 

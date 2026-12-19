@@ -16,6 +16,9 @@ define Device/skyworth_sk-d840l
   DEVICE_MODEL := SK-D840L
   DEVICE_DTS := zx279133-skyworth-sk-d840l
   KERNEL_SIZE := 22528k
+  # fw_printenv lets the running system dump/verify the stock U-Boot env at
+  # boot+0x180000 (read-only here: `u-boot` stays RO in the DTS).
+  DEVICE_PACKAGES += uboot-envtools
   SUPPORTED_DEVICES += skyworth,sk-d840l
 endef
 TARGET_DEVICES += skyworth_sk-d840l
