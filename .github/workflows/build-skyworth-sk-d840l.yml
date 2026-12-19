@@ -5,17 +5,17 @@ name: Build SK-D840L image
 #
 # The seed config lives at configs/skyworth_sk_d840l.config. It was generated
 # with the equivalent of:
+#   ./scripts/feeds update -a && ./scripts/feeds install -a
 #   printf 'CONFIG_TARGET_zte=y\nCONFIG_TARGET_zte_zx279133=y\n
 #           CONFIG_TARGET_zte_zx279133_DEVICE_skyworth_sk_d840l=y\n' > .config
 #   make defconfig
 # (menuconfig is interactive; defconfig writes the same file non-interactively.)
-# If the seed file is missing the job falls back to those three lines.
 
 on:
   workflow_dispatch:
     inputs:
       upload_packages:
-        description: "Also upload the per-package ipk/apk archives (big)"
+        description: "Also upload the package archive (ipk/apk)"
         type: boolean
         default: false
   push:
@@ -67,10 +67,14 @@ jobs:
             gettext git libncurses-dev libssl-dev python3-setuptools \
             python3-dev rsync unzip zlib1g-dev file wget subversion \
             time xxd ccache
-          # python3-distutils is gone on 24.04, present on 22.04: install best-effort
           sudo apt-get install -y python3-distutils || true
 
-      - name: Seed .config
+      - name: Update feeds
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Seed .config and resolve it
         run: |
           if [ -f "$SEED_CONFIG" ]; then
             cp "$SEED_CONFIG" .config
@@ -79,8 +83,26 @@ jobs:
             printf 'CONFIG_TARGET_zte=y\nCONFIG_TARGET_zte_zx279133=y\nCONFIG_TARGET_zte_zx279133_DEVICE_%s=y\n' "$PROFILE" > .config
             echo "seed file missing, seeded from target lines"
           fi
+          # First pass has no tmp/.config-target.in yet, so the device symbol is
+          # still unknown and kconfig falls back to the default profile. The
+          # second pass resolves the profile against the generated choices.
           make defconfig
-          grep -E "^CONFIG_TARGET_zte_zx279133_DEVICE_|^CONFIG_TARGET_zte" .config | head
+          for i in 1 2 3; do
+            if grep -q "^CONFIG_TARGET_zte_zx279133_DEVICE_${PROFILE}=y" .config; then break; fi
+            echo "profile not selected after pass $i, re-running defconfig"
+            if [ -f "$SEED_CONFIG" ]; then cp "$SEED_CONFIG" .config; fi
+            make defconfig
+          done
+          grep -E "^CONFIG_TARGET_zte(=|_)|^CONFIG_TARGET_zte_zx279133_DEVICE_" .config | head
+
+      - name: Verify board profile is selected
+        run: |
+          grep -q "^CONFIG_TARGET_zte_zx279133_DEVICE_${PROFILE}=y" .config || {
+            echo "::error::$PROFILE is not enabled in .config"
+            echo "--- available device symbols:"; grep -o "CONFIG_TARGET_zte_zx279133_DEVICE_[a-z0-9_-]*" .config | sort -u | head -30
+            exit 1; }
+          grep -q "^CONFIG_TARGET_zte_zx279133=y" .config || {
+            echo "::error::zx279133 target is not enabled"; exit 1; }
 
       - name: Upload resolved .config early
         uses: actions/upload-artifact@v4
@@ -89,33 +111,20 @@ jobs:
           path: .config
           retention-days: 30
 
-      - name: Verify board profile is selected
-        run: |
-          grep -q "^CONFIG_TARGET_zte_zx279133_DEVICE_${PROFILE}=y" .config || {
-            echo "::error::$PROFILE is not enabled in .config"; exit 1; }
-          grep -q "^CONFIG_TARGET_zte_zx279133=y" .config || {
-            echo "::error::zx279133 target is not enabled"; exit 1; }
-
       - name: Cache downloads
         uses: actions/cache@v4
         with:
           path: dl
           key: zwrt-dl-${{ hashFiles('configs/skyworth_sk_d840l.config', 'feeds.conf.default') }}-${{ github.run_id }}
           restore-keys: |
-            zwrt-dl-${{ hashFiles('configs/skyworth_sk_d840l.config', 'feeds.conf.default') }}-
             zwrt-dl-
-
-      - name: Update feeds
-        run: |
-          ./scripts/feeds update -a
-          ./scripts/feeds install -a
 
       - name: Download sources
         run: make -j$(nproc) download
 
       - name: Build image
         run: |
-          make -j$(nproc) V=s 2>&1 | tee build.log
+          make -j$(nproc) 2>&1 | tee build.log
           exit ${PIPESTATUS[0]}
 
       - name: Collect outputs
