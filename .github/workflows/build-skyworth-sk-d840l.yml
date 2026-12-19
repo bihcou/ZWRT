@@ -1,15 +1,19 @@
 name: Build SK-D840L image
 
-# Manual-only: builds the Skyworth SK-D840L (skyworth_sk_d840l) profile from an
-# explicit seed config so the produced image is reproducible from the repo.
+# Manual-only build for the Skyworth SK-D840L profile (`skyworth_sk-d840l`).
 #
-# The seed config lives at configs/skyworth_sk_d840l.config. It was generated
-# with the equivalent of:
+# The seed config is committed at configs/skyworth_sk-d840l.config. It is a
+# fully resolved .config (profile selected, feeds packages included) produced
+# with:
 #   ./scripts/feeds update -a && ./scripts/feeds install -a
 #   printf 'CONFIG_TARGET_zte=y\nCONFIG_TARGET_zte_zx279133=y\n
-#           CONFIG_TARGET_zte_zx279133_DEVICE_skyworth_sk_d840l=y\n' > .config
+#           CONFIG_TARGET_zte_zx279133_DEVICE_skyworth_sk-d840l=y\n' > .config
 #   make defconfig
-# (menuconfig is interactive; defconfig writes the same file non-interactively.)
+#
+# NOTE the profile name uses a hyphen: the symbol is
+# CONFIG_TARGET_zte_zx279133_DEVICE_skyworth_sk-d840l (derived from
+# `define Device/skyworth_sk-d840l`). An underscore there is silently treated as
+# an unknown symbol and kconfig falls back to the default profile.
 
 on:
   workflow_dispatch:
@@ -20,9 +24,9 @@ on:
         default: false
   push:
     paths:
-      - "configs/skyworth_sk_d840l.config"
+      - "configs/skyworth_sk-d840l.config"
       - "target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-skyworth-sk-d840l.dts"
-      - "target/linux/zte/image/boards/community/skyworth_sk_d840l.mk"
+      - "target/linux/zte/image/boards/community/skyworth_sk-d840l.mk"
       - ".github/workflows/build-skyworth-sk-d840l.yml"
 
 permissions:
@@ -33,8 +37,12 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  PROFILE: skyworth_sk_d840l
-  SEED_CONFIG: configs/skyworth_sk_d840l.config
+  PROFILE: skyworth_sk-d840l
+  SEED_CONFIG: configs/skyworth_sk-d840l.config
+  SEED_LINES: |
+    CONFIG_TARGET_zte=y
+    CONFIG_TARGET_zte_zx279133=y
+    CONFIG_TARGET_zte_zx279133_DEVICE_skyworth_sk-d840l=y
   TZ: Asia/Shanghai
 
 jobs:
@@ -80,34 +88,39 @@ jobs:
             cp "$SEED_CONFIG" .config
             echo "using committed seed: $SEED_CONFIG ($(wc -l < .config) lines)"
           else
-            printf 'CONFIG_TARGET_zte=y\nCONFIG_TARGET_zte_zx279133=y\nCONFIG_TARGET_zte_zx279133_DEVICE_%s=y\n' "$PROFILE" > .config
+            printf '%s\n' "$SEED_LINES" > .config
             echo "seed file missing, seeded from target lines"
           fi
-          # First pass has no tmp/.config-target.in yet, so the device symbol is
-          # still unknown and kconfig falls back to the default profile. The
-          # second pass resolves the profile against the generated choices.
+          # defconfig is idempotent here; extra passes only guard against a tree
+          # whose tmp/.config-target.in was not generated yet.
           make defconfig
-          for i in 1 2 3; do
-            if grep -q "^CONFIG_TARGET_zte_zx279133_DEVICE_${PROFILE}=y" .config; then break; fi
-            echo "profile not selected after pass $i, re-running defconfig"
-            if [ -f "$SEED_CONFIG" ]; then cp "$SEED_CONFIG" .config; fi
+          for i in 1 2; do
+            grep -q "^CONFIG_TARGET_zte_zx279133_DEVICE_${PROFILE}=y" .config && break
+            echo "profile missing after pass $i, re-running defconfig"
+            if [ -f "$SEED_CONFIG" ]; then cp "$SEED_CONFIG" .config; else printf '%s\n' "$SEED_LINES" > .config; fi
             make defconfig
           done
-          grep -E "^CONFIG_TARGET_zte(=|_)|^CONFIG_TARGET_zte_zx279133_DEVICE_" .config | head
+          grep -E "^CONFIG_TARGET_zte(=|_)|^CONFIG_TARGET_PROFILE" .config | head
 
-      - name: Verify board profile is selected
+      - name: Verify board profile and key packages
         run: |
           grep -q "^CONFIG_TARGET_zte_zx279133_DEVICE_${PROFILE}=y" .config || {
             echo "::error::$PROFILE is not enabled in .config"
-            echo "--- available device symbols:"; grep -o "CONFIG_TARGET_zte_zx279133_DEVICE_[a-z0-9_-]*" .config | sort -u | head -30
+            grep -o "CONFIG_TARGET_zte_zx279133_DEVICE_[a-z0-9_-]*" .config | sort -u | head -30
             exit 1; }
-          grep -q "^CONFIG_TARGET_zte_zx279133=y" .config || {
-            echo "::error::zx279133 target is not enabled"; exit 1; }
+          grep -q '^CONFIG_TARGET_PROFILE="DEVICE_' .config || {
+            echo "::error::CONFIG_TARGET_PROFILE is not set"; exit 1; }
+          for sym in CONFIG_PACKAGE_kmod-zte-npu CONFIG_PACKAGE_zte-core \
+                     CONFIG_PACKAGE_kmod-zte-npu-pon CONFIG_PACKAGE_zte-pon-tools \
+                     CONFIG_PACKAGE_luci-base; do
+            grep -q "^${sym}=y" .config || { echo "::error::${sym} is not enabled"; exit 1; }
+          done
+          echo "profile + PON + luci selections OK"
 
-      - name: Upload resolved .config early
+      - name: Upload resolved .config
         uses: actions/upload-artifact@v4
         with:
-          name: seed-config
+          name: resolved-config
           path: .config
           retention-days: 30
 
@@ -115,7 +128,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: dl
-          key: zwrt-dl-${{ hashFiles('configs/skyworth_sk_d840l.config', 'feeds.conf.default') }}-${{ github.run_id }}
+          key: zwrt-dl-${{ hashFiles('configs/skyworth_sk-d840l.config') }}-${{ github.run_id }}
           restore-keys: |
             zwrt-dl-
 
