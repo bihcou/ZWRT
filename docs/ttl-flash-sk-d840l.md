@@ -11,8 +11,8 @@
 
 | 用途 | 文件名 |
 | :--- | :--- |
-| **1. 内存引导包**（放进 TFTP 目录） | `immortalwrt-zte-zx279133-skyworth_sk-d840l-initramfs.itb` |
-| **2. 正式持久化包**（在内存版中刷入） | `immortalwrt-zte-zx279133-skyworth_sk-d840l-squashfs-sysupgrade.bin` |
+| **1. 内存引导包**（放进 TFTP 目录） | `zwrt-zte-zx279133-skyworth_sk-d840l-initramfs.itb` |
+| **2. 正式持久化包**（在内存版中刷入） | `zwrt-zte-zx279133-skyworth_sk-d840l-squashfs-sysupgrade.bin` |
 
 > [!CAUTION]
 > **特殊“夹层”分区结构警告（严禁套用其他机型偏移）！**
@@ -24,7 +24,7 @@
 ## 二、硬件连接与网络准备
 
 1. **TTL 串口接线**：`3.3V` USB-TTL（**严禁接 `VCC`**），参数 **`115200 8N1`**，流控 `None`。
-2. **电脑静态 IP 与 TFTP**：网线直连光猫网口（2.5G 口或任一 LAN 口均可），电脑设为静态 IP `192.168.1.100/24`（网关 `192.168.1.1`），启动 TFTP 服务端并放行 UDP 69 端口。
+2. **电脑静态 IP 与 TFTP**：网线直连光猫网口（2.5G 口或任一 LAN 口均可），电脑设为静态 IP `192.168.1.10/24`（网关 `192.168.1.1`），启动 TFTP 服务端并放行 UDP 69 端口。
 3. **原厂 web 控制台**：`http://192.168.1.1:8080`（本机 SVN 上 `hidden_version_switch.html` 返回 404，工程页开 telnet 的老办法在这版固件上不可用；原厂 telnet 23 默认已开，可先用它做只读备份）。
 
 ---
@@ -53,12 +53,14 @@ md.b 0x88000000 0x40
 
 ```text
 setenv ipaddr 192.168.1.1
-setenv serverip 192.168.1.100
+setenv serverip 192.168.1.10
 setenv initrd_high 0x8f800000
-ping 192.168.1.100
-tftpboot 0x88000000 immortalwrt-zte-zx279133-skyworth_sk-d840l-initramfs.itb
+ping 192.168.1.10
+tftpboot 0x88000000 zwrt-zte-zx279133-skyworth_sk-d840l-initramfs.itb
 bootm 0x88000000#config-1
 ```
+
+> `setenv bootargs` 可选：本树内核为 `CONFIG_CMDLINE_FORCE=y`（内置 `console=ttyAMA0,115200n8 rootfstype=squashfs ro rootwait`），U-Boot 传入的 `bootargs`（包括原厂那条 `root=/dev/mtdblock8`）会被忽略；内存版由 FIT 的 `/chosen/linux,initrd-start` 判断为 initrd 启动，不会去挂载/格式化 UBI。
 
 > [!IMPORTANT]
 > **若 `bootm` 报 `Bad Magic Number` / 验签失败**：说明本机 `zxboot` 对 `kernel` 槽位仍强制验签（本机出厂 `kernel0` 头部 `5c 55 54 25` 是签名包装；同外壳的 D849N-CU 能启动裸 FIT，两者并不等同）。此时**先不要写任何分区**，改用两条备选路线：① 换入 [huxiangjs/ZX279133-Bootloader](https://github.com/huxiangjs/ZX279133-Bootloader)（配套 BL31 使能 CCI-400 S2 snoop），并把 DTS 改成 `kernel` + `dtb` + `ubi` 独立布局；② 给 FIT 补 `0x99999999` 头（仓库已内置 `Build/zte-onu-kernel-slot`）后再写槽。**两种情况下 `u-boot` 分区都未被改动，TTL 均可救回。**
@@ -80,7 +82,7 @@ done
 ```bash
 ubidetach -m 5 2>/dev/null || true
 ubiformat /dev/mtd5 -y
-sysupgrade -n /tmp/immortalwrt-zte-zx279133-skyworth_sk-d840l-squashfs-sysupgrade.bin
+sysupgrade -n /tmp/zwrt-zte-zx279133-skyworth_sk-d840l-squashfs-sysupgrade.bin
 ```
 
 ### 第 4 步：升级重启时中断进入 U-Boot，修改并保存环境变量
@@ -98,6 +100,8 @@ reset
 *(等价裸片偏移写法：`setenv bootcmd 'mtd read spi-nand0 0x88000000 0x200000 0x1600000; bootm 0x88000000#config-1'`；请以 `mtd list` 实际显示的设备名 `spi-nand0` 为准。)*
 
 执行 `reset` 后由新 `bootcmd` 引导正式系统；后续升级直接在 LuCI 上传 `squashfs-sysupgrade.bin` 即可。
+
+> **首次启动后光口默认不发光**：`/etc/config/pon` 默认 `enabled='0'`，`npu-pon` 以 `disable_tx=1` 加载（激光关断）。测光口先在 LuCI 的 PON 页面启用，或串口执行 `uci set pon.main.enabled='1'; uci commit pon; /etc/init.d/zte-pond restart`（或重启）。
 
 > [!NOTE]
 > 本机型尚处于【测试 / 未实机验证】阶段：若实机 U-Boot 存在类似 G7615 的 `bootcmd` 自愈重置逻辑，请在重启后通过 `printenv` 复核 `bootcmd` 是否生效。
@@ -177,6 +181,6 @@ reset
 
 ---
 
-## 七、回退到原厂
+## 八、回退到原厂
 
 `u-boot`、`others`、`wlan`、`parameter tags` 在本 DTS 中全部 `read-only`，正常刷机不会触碰，理论上只需把 `kernel` 槽与 `ubi` 写回原厂备份即可。若需彻底回退：TTL 进 U-Boot，按原厂偏移分段写回 `kernel0`/`kernel1`/`usercfg`（`0x200000` / `0x800000` / `0xe00000`），再擦除 `0x2000000..0x10000000` 写回原厂 `rootfs`/`apps` 镜像，最后 `setenv mtdparts` 还原原厂字符串并 `saveenv`。
