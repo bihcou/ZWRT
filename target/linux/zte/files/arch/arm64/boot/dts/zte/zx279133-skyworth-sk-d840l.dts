@@ -355,11 +355,13 @@
 				reg = <0x00200000 0x01600000>;
 			};
 
-			/* stock mtd6: others @0x01800000, 1 MiB (read-only) */
+			/* stock mtd6: others @0x01800000, 1 MiB. Writable so the
+			 * bootweb recovery image can live in its last 256 KiB
+			 * (0x18C0000..0x1900000); the first 768 KiB still hold the
+			 * stock UpModeInfo data and are never touched by bootweb. */
 			partition@1800000 {
 				label = "others";
 				reg = <0x01800000 0x00100000>;
-				read-only;
 			};
 
 			/* stock mtd7: wlan @0x01900000, 4 MiB (read-only; kept although
