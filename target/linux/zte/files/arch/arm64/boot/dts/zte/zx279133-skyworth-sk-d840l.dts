@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
 /*
  * Device Tree for Skyworth SK-D840L (China Telecom non-Wi-Fi 10G PON ONU,
- * board id TDY09 V1.0, ZX279133 "133s")
+ * board id TDY0A V1.0 / vid=5, ZX279133 "133s")
  *
  * Derived from the unit's own stock DTB (dumped from /sys/firmware/fdt,
  * 49152 bytes, Linux 4.19.136, U-Boot V1.0.1 2024-05-29) and cross-checked
- * against the physically verified sibling board zx279133-skyworth-d849n-cu.dts
- * (same BoardID "TDY09 V1.0" / vid=2, same stock `leds` and `keys` tables).
+ * against the sibling board zx279133-skyworth-d849n-cu.dts. The live unit
+ * reports U-Boot `vid is [5]` and its active stock board node is
+ * `vid: 5, name: TDY0A` (the stock DTB also carries a dormant vid=2/TDY09
+ * node); its `leds` and `keys` tables match the TDY09 sibling.
  *
  *  - SoC:      ZTE ZXIC ZX279133 (dual Cortex-A53), 512 MiB DDR @ 0x80000000
  *  - Flash:    256 MiB SPI-NAND Winbond (JEDEC ef aa 22, 128 KiB eraseblock)
@@ -29,13 +31,16 @@
  *              `mdio_8226_id = <0x1>` in the stock pon_plat node)
  *              -> NPPT on 2500base-x / uni_serdes / xpcs0 -> lan1
  *              3x 1GbE internal GE PHYs 0xb..0xd @ MDIO0 -> SMAC1..3 -> lan2..4
- *  - Optical:  GN28L97 10G BOSA (stock `optical_info_vendor = "GN28L97"`) on
- *              &pon_i2c (I2C0 pads p0-6/p0-7 = gpio0.7/0.8);
- *              opsd = gpio2.1 ACTIVE HIGH (stock `opsd-gpio = <0x15 0x1 0x0>`,
- *              i.e. flag 0 - the opposite of the SK-D849N CU);
- *              NO txp property in the stock DTB: p2-2 is only muxed as
- *              `pon_ben` and p2-3 as `pon_txsd`, so txp-gpios is deliberately
- *              omitted until hardware shows the laser needs it.
+ *  - Optical:  UX3361 10G BOSA on &pon_i2c (I2C0 pads p0-6/p0-7 =
+ *              gpio0.7/0.8); the stock `optical_info_vendor = "GN28L97"` is
+ *              only a label, while the UX3361/GN28L95 calibration table is
+ *              auto-loaded read-only from the `wlan` / `parameter tags`
+ *              partitions by zte-pon-calibrate. opsd = gpio2.1 ACTIVE HIGH
+ *              (stock `opsd-gpio = <0x15 0x1 0x0>`, i.e. flag 0 - the
+ *              opposite of the SK-D849N CU). NO txp property in the stock
+ *              DTB: p2-2 is only muxed as `pon_ben` and p2-3 as `pon_txsd`,
+ *              so txp-gpios is deliberately omitted; hardware PON init and
+ *              laser enable work without it.
  *  - USB:      Dual xHCI (&usb2 @ 0x15008000 and &usb3 @ 0x15010000)
  *  - Wi-Fi / VOIP: `wifi=nowifi` (no Wi-Fi radio); FXS/VOIP is present on the
  *              stock firmware (voice VLAN 45) but has no driver port here.
@@ -203,16 +208,17 @@
 
 	soc {
 		/*
-		 * Fallback hardware metadata for zte-pon-tools. Stock DTB:
-		 * board_info_id = <0x2>, board_info_name = "TDY09", "V1.0",
-		 * outerphy_desc_name = "phy_RTL8226". Keep the PON mode and optical
-		 * vendor fields unset so runtime BOSA/protocol auto-detection in
-		 * zte-pon-calibrate / zte-pond / zte-ponctl stays authoritative.
+		 * Fallback hardware metadata for zte-pon-tools. Live unit (U-Boot
+		 * `vid is [5]`, active stock DTB board node): board_info_id = <0x5>,
+		 * board_info_name = "TDY0A", "V1.0", outerphy_desc_name =
+		 * "phy_RTL8226". Keep the PON mode and optical vendor fields unset
+		 * so runtime BOSA/protocol auto-detection in zte-pon-calibrate /
+		 * zte-pond / zte-ponctl stays authoritative.
 		 */
 		bdinfo@0 {
 			compatible = "zxic,zx279133-board", "zxic,zx-board";
-			board_info_id = <0x2>;
-			board_info_name = "TDY09", "V1.0";
+			board_info_id = <0x5>;
+			board_info_name = "TDY0A", "V1.0";
 			outerphy_desc_name = "", "phy_RTL8226", "";
 		};
 	};
@@ -355,13 +361,12 @@
 				reg = <0x00200000 0x01600000>;
 			};
 
-			/* stock mtd6: others @0x01800000, 1 MiB. Writable so the
-			 * bootweb recovery image can live in its last 256 KiB
-			 * (0x18C0000..0x1900000); the first 768 KiB still hold the
-			 * stock UpModeInfo data and are never touched by bootweb. */
+			/* stock mtd6: others @0x01800000, 1 MiB (read-only; holds
+			 * UpModeInfo, region code and factory config data). */
 			partition@1800000 {
 				label = "others";
 				reg = <0x01800000 0x00100000>;
+				read-only;
 			};
 
 			/* stock mtd7: wlan @0x01900000, 4 MiB (read-only; kept although

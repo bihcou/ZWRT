@@ -15,6 +15,7 @@
 #include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -360,6 +361,12 @@ static void read_optical_telemetry(int bus_override, int mode_hint,
 	      zte_find_active_pon_i2c_bus(mode_hint);
 	if (bus < 0)
 		return;
+	/* On ZX279511 boards (e.g. CMDC DCMG150) where GPON calibration and
+	 * live A2 DDM sit on the primary I2C bus rather than the aux bus,
+	 * prefer the calibrated bus unless the caller explicitly passed -b. */
+	if (bus_override < 0 && opt->calib_bus >= 0 && opt->calib_bus != bus &&
+	    strstr(opt->calib_chip, "ZX279511"))
+		bus = opt->calib_bus;
 	snprintf(opt->i2c_bus, sizeof(opt->i2c_bus), "%d", bus);
 	opt->calibrated = zte_bosa_calib_status_ok(opt->calib_status) &&
 			  (opt->calib_bus < 0 || opt->calib_bus == bus);
@@ -393,7 +400,9 @@ static void read_optical_telemetry(int bus_override, int mode_hint,
 			return;
 		}
 
-		if ((bus == zte_find_gpon_i2c_bus() ?
+		/* Aux GPON BOSAs and ZX279511 A2 DDM do not auto-increment reliably. */
+		if (((bus == zte_find_gpon_i2c_bus() ||
+		      strstr(opt->chip, "ZX279511")) ?
 		     i2c_reg_read_bytewise(fd, 0x51U, 0x60U, a2, 10U) :
 		     i2c_reg_read(fd, 0x51U, 0x60U, a2, 10U)) == 0) {
 			for (i = 0; i < 10; i++) {
@@ -438,17 +447,83 @@ static void read_optical_telemetry(int bus_override, int mode_hint,
 #endif
 }
 
+static bool json_container_is_complete(const char *s, size_t len)
+{
+	char stack[64];
+	size_t i = 0;
+	int depth = 0;
+	bool in_str = false;
+	bool esc = false;
+
+	if (!s || len < 2U)
+		return false;
+
+	while (i < len && isspace((unsigned char)s[i]))
+		i++;
+	if (i >= len || (s[i] != '{' && s[i] != '['))
+		return false;
+
+	for (; i < len; i++) {
+		char c = s[i];
+
+		if (in_str) {
+			if (esc) {
+				esc = false;
+			} else if (c == '\\') {
+				esc = true;
+			} else if (c == '"') {
+				in_str = false;
+			}
+			continue;
+		}
+
+		if (c == '"') {
+			in_str = true;
+		} else if (c == '{' || c == '[') {
+			if (depth >= (int)sizeof(stack))
+				return false;
+			stack[depth++] = (c == '{') ? '}' : ']';
+		} else if (c == '}' || c == ']') {
+			if (depth <= 0 || stack[depth - 1] != c)
+				return false;
+			depth--;
+			if (depth == 0) {
+				for (i++; i < len; i++) {
+					if (!isspace((unsigned char)s[i]))
+						return false;
+				}
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
 static bool query_pond_ipc(const char *sock_path, const char *cmd,
 			   struct zte_strbuf *out)
 {
 	struct sockaddr_un sun;
+	struct timeval tv;
 	char buf[2048];
+	size_t cmd_len, off = 0;
 	int fd;
 	ssize_t n;
+	bool read_err = false;
+
+	if (out->buf) {
+		out->len = 0;
+		out->buf[0] = '\0';
+	}
 
 	fd = socket(AF_UNIX, SOCK_STREAM, 0);
 	if (fd < 0)
 		return false;
+
+	tv.tv_sec = 2;
+	tv.tv_usec = 0;
+	(void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+	(void)setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 
 	memset(&sun, 0, sizeof(sun));
 	sun.sun_family = AF_UNIX;
@@ -458,20 +533,59 @@ static bool query_pond_ipc(const char *sock_path, const char *cmd,
 		close(fd);
 		return false;
 	}
-	if (write(fd, cmd, strlen(cmd)) < 0) {
-		close(fd);
-		return false;
+
+	cmd_len = strlen(cmd);
+	while (off < cmd_len) {
+		n = write(fd, cmd + off, cmd_len - off);
+		if (n < 0) {
+			if (errno == EINTR)
+				continue;
+			close(fd);
+			return false;
+		}
+		if (n == 0) {
+			close(fd);
+			return false;
+		}
+		off += (size_t)n;
 	}
-	while ((n = read(fd, buf, sizeof(buf) - 1U)) > 0) {
-		buf[n] = '\0';
-		sb_puts(out, buf);
+
+	for (;;) {
+		n = read(fd, buf, sizeof(buf) - 1U);
+		if (n > 0) {
+			buf[n] = '\0';
+			sb_puts(out, buf);
+			continue;
+		}
+		if (n == 0)
+			break;
+		if (errno == EINTR)
+			continue;
+		read_err = true;
+		break;
 	}
 	close(fd);
+
+	if (read_err) {
+		if (out->buf) {
+			out->len = 0;
+			out->buf[0] = '\0';
+		}
+		return false;
+	}
+
 	while (out->len > 0 &&
 	       (out->buf[out->len - 1] == '\n' || out->buf[out->len - 1] == '\r')) {
 		out->buf[--out->len] = '\0';
 	}
-	return out->len > 0 && (out->buf[0] == '{' || out->buf[0] == '[');
+	if (!json_container_is_complete(out->buf, out->len)) {
+		if (out->buf) {
+			out->len = 0;
+			out->buf[0] = '\0';
+		}
+		return false;
+	}
+	return true;
 }
 
 static void append_netdev_json(struct zte_strbuf *sb,

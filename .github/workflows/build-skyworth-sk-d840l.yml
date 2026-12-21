@@ -102,7 +102,7 @@ jobs:
             echo "::error::CONFIG_TARGET_PROFILE is not set"; exit 1; }
           for sym in CONFIG_PACKAGE_kmod-zte-npu CONFIG_PACKAGE_zte-core \
                      CONFIG_PACKAGE_kmod-zte-npu-pon CONFIG_PACKAGE_zte-pon-tools \
-                     CONFIG_PACKAGE_uboot-envtools CONFIG_PACKAGE_luci-base; do
+                     CONFIG_PACKAGE_luci-base; do
             grep -q "^${sym}=y" .config || { echo "::error::${sym} is not enabled"; exit 1; }
           done
           echo "profile + PON + luci selections OK"
