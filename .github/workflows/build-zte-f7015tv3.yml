@@ -76,8 +76,10 @@ jobs:
           set -euo pipefail
           printf '%s\n' "$SEED_LINES" > .config
 
+          # 840config carries the D840L board choice; exclude that device symbol
+          # here so this job's SEED_LINES own the F7015TV3 profile selection.
           if [ -f "$CONFIG_FRAGMENT" ]; then
-            grep -vE '^[[:space:]]*(#|$)' "$CONFIG_FRAGMENT" >> .config || true
+            grep -vE '^[[:space:]]*(#|$)|^[[:space:]]*CONFIG_TARGET_zte_zx279133_DEVICE_' "$CONFIG_FRAGMENT" >> .config || true
             echo "merged active selections from $CONFIG_FRAGMENT"
           fi
 
@@ -88,7 +90,7 @@ jobs:
             echo "profile missing after pass $i, re-seeding and running defconfig"
             printf '%s\n' "$SEED_LINES" > .config
             if [ -f "$CONFIG_FRAGMENT" ]; then
-              grep -vE '^[[:space:]]*(#|$)' "$CONFIG_FRAGMENT" >> .config || true
+              grep -vE '^[[:space:]]*(#|$)|^[[:space:]]*CONFIG_TARGET_zte_zx279133_DEVICE_' "$CONFIG_FRAGMENT" >> .config || true
             fi
             make defconfig
           done
