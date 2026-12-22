@@ -3,6 +3,9 @@ name: Build OAF rule database (ZOAF v3)
 # Build a user-supplied SQM OAF database (oaf.db) in ZOAF v3 format.
 #
 # - Edit oaf/rules.src and push, or run this workflow manually.
+# - Manual runs default to rules_source=official, which downloads OpenAppFilter
+#   tag v6.1.8's plaintext feature.cfg and converts it for ZWRT automatically.
+#   Select rules_source=repo to compile oaf/rules.src from this repository.
 # - By default application icons are fetched/generated from rule domains and
 #   embedded into oaf.db (ZOAF v3). Set generate_icons=false to use a committed
 #   oaf/icons/sprite.webp + apps.json pack instead.
@@ -12,10 +15,28 @@ name: Build OAF rule database (ZOAF v3)
 on:
   workflow_dispatch:
     inputs:
+      rules_source:
+        description: "规则来源：official=下载 OpenAppFilter 官方明文特征库并转换；repo=使用仓库内规则文件"
+        required: true
+        default: "official"
+        type: choice
+        options:
+          - official
+          - repo
       rules_path:
-        description: "规则源文件路径（仓库内）"
+        description: "rules_source=repo 时的规则源文件路径（仓库内）"
         required: true
         default: "oaf/rules.src"
+        type: string
+      official_ref:
+        description: "OpenAppFilter 官方仓库引用（默认 v6.1.8，含明文 feature.cfg）"
+        required: false
+        default: "v6.1.8"
+        type: string
+      official_file:
+        description: "OpenAppFilter 官方规则文件路径"
+        required: false
+        default: "open-app-filter/files/feature.cfg"
         type: string
       generate_icons:
         description: "在线抓取/生成应用图标并嵌入 ZOAF v3；关闭则使用 oaf/icons/ 图标包"
@@ -32,6 +53,7 @@ on:
       - "oaf/**"
       - ".github/workflows/build-oaf-db.yml"
       - "package/zte/sqm-npu-policy/scripts/compile-oaf-db.py"
+      - "package/zte/sqm-npu-policy/scripts/import-openappfilter.py"
       - "package/zte/luci-app-zte-sqm/tools/gen-app-icons.py"
 
 permissions:
@@ -44,9 +66,12 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
+      RULES_SOURCE: ${{ inputs.rules_source }}
       RULES_PATH: ${{ inputs.rules_path }}
+      OFFICIAL_REF: ${{ inputs.official_ref }}
+      OFFICIAL_FILE: ${{ inputs.official_file }}
       GENERATE_ICONS: ${{ inputs.generate_icons }}
       OVERRIDES_PATH: ${{ inputs.overrides_path }}
 
@@ -58,16 +83,28 @@ jobs:
         id: inputs
         run: |
           set -euo pipefail
+          RULES_SOURCE="${RULES_SOURCE:-repo}"
           RULES_PATH="${RULES_PATH:-oaf/rules.src}"
+          OFFICIAL_REF="${OFFICIAL_REF:-v6.1.8}"
+          OFFICIAL_FILE="${OFFICIAL_FILE:-open-app-filter/files/feature.cfg}"
           if [ "${GENERATE_ICONS:-}" != "false" ]; then
             GENERATE_ICONS=true
           fi
           OVERRIDES_PATH="${OVERRIDES_PATH:-}"
+          echo "RULES_SOURCE=$RULES_SOURCE" >> "$GITHUB_ENV"
           echo "RULES_PATH=$RULES_PATH" >> "$GITHUB_ENV"
+          echo "OFFICIAL_REF=$OFFICIAL_REF" >> "$GITHUB_ENV"
+          echo "OFFICIAL_FILE=$OFFICIAL_FILE" >> "$GITHUB_ENV"
           echo "GENERATE_ICONS=$GENERATE_ICONS" >> "$GITHUB_ENV"
           echo "OVERRIDES_PATH=$OVERRIDES_PATH" >> "$GITHUB_ENV"
+          echo "rules_source=$RULES_SOURCE" >> "$GITHUB_OUTPUT"
           echo "generate_icons=$GENERATE_ICONS" >> "$GITHUB_OUTPUT"
-          echo "Rules source: $RULES_PATH"
+          echo "Rules source: $RULES_SOURCE"
+          if [ "$RULES_SOURCE" = "official" ]; then
+            echo "Official ref: $OFFICIAL_REF ($OFFICIAL_FILE)"
+          else
+            echo "Rules file: $RULES_PATH"
+          fi
           echo "Generate icons: $GENERATE_ICONS"
           if [ -n "$OVERRIDES_PATH" ]; then
             echo "Overrides: $OVERRIDES_PATH"
@@ -77,6 +114,19 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Fetch and convert OpenAppFilter official library
+        if: steps.inputs.outputs.rules_source == 'official'
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/oaf-build
+          URL="https://raw.githubusercontent.com/destan19/OpenAppFilter/${OFFICIAL_REF}/${OFFICIAL_FILE}"
+          echo "Downloading $URL"
+          curl -fsSL "$URL" -o /tmp/oaf-build/openappfilter-feature.cfg
+          python3 package/zte/sqm-npu-policy/scripts/import-openappfilter.py \
+            -i /tmp/oaf-build/openappfilter-feature.cfg \
+            -o /tmp/oaf-build/rules-official.src
+          echo "RULES_PATH=/tmp/oaf-build/rules-official.src" >> "$GITHUB_ENV"
 
       - name: Install icon dependencies
         if: steps.inputs.outputs.generate_icons == 'true'
@@ -123,7 +173,7 @@ jobs:
           ICON_DIR=/tmp/oaf-build/icons
           if [ "$GENERATE_ICONS" = "true" ]; then
             rm -rf "$ICON_DIR"
-            ICON_ARGS=(--db /tmp/oaf-build/oaf-v2.db --cfg "$RULES_PATH" --out "$ICON_DIR" --workers 24 --timeout 6)
+            ICON_ARGS=(--db /tmp/oaf-build/oaf-v2.db --cfg "$RULES_PATH" --out "$ICON_DIR" --workers 32 --timeout 4)
             if [ -n "$OVERRIDES_PATH" ]; then
               test -f "$OVERRIDES_PATH" || { echo "::error::overrides file not found: $OVERRIDES_PATH"; exit 1; }
               ICON_ARGS+=(--overrides "$OVERRIDES_PATH")
