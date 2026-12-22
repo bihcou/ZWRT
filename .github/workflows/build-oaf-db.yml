@@ -1,0 +1,178 @@
+name: Build OAF rule database (ZOAF v3)
+
+# Build a user-supplied SQM OAF database (oaf.db) in ZOAF v3 format.
+#
+# - Edit oaf/rules.src and push, or run this workflow manually.
+# - By default application icons are fetched/generated from rule domains and
+#   embedded into oaf.db (ZOAF v3). Set generate_icons=false to use a committed
+#   oaf/icons/sprite.webp + apps.json pack instead.
+# - Download oaf.db from the run's Artifacts section, then upload it in LuCI:
+#   ZTE SQM -> 外部编译规则库 (oaf.db).
+
+on:
+  workflow_dispatch:
+    inputs:
+      rules_path:
+        description: "规则源文件路径（仓库内）"
+        required: true
+        default: "oaf/rules.src"
+        type: string
+      generate_icons:
+        description: "在线抓取/生成应用图标并嵌入 ZOAF v3；关闭则使用 oaf/icons/ 图标包"
+        required: true
+        default: true
+        type: boolean
+      overrides_path:
+        description: "可选：应用→官方域名覆盖 JSON 路径（留空不用）"
+        required: false
+        default: ""
+        type: string
+  push:
+    paths:
+      - "oaf/**"
+      - ".github/workflows/build-oaf-db.yml"
+      - "package/zte/sqm-npu-policy/scripts/compile-oaf-db.py"
+      - "package/zte/luci-app-zte-sqm/tools/gen-app-icons.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-oaf-db-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      RULES_PATH: ${{ inputs.rules_path }}
+      GENERATE_ICONS: ${{ inputs.generate_icons }}
+      OVERRIDES_PATH: ${{ inputs.overrides_path }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve workflow inputs
+        id: inputs
+        run: |
+          set -euo pipefail
+          RULES_PATH="${RULES_PATH:-oaf/rules.src}"
+          if [ "${GENERATE_ICONS:-}" != "false" ]; then
+            GENERATE_ICONS=true
+          fi
+          OVERRIDES_PATH="${OVERRIDES_PATH:-}"
+          echo "RULES_PATH=$RULES_PATH" >> "$GITHUB_ENV"
+          echo "GENERATE_ICONS=$GENERATE_ICONS" >> "$GITHUB_ENV"
+          echo "OVERRIDES_PATH=$OVERRIDES_PATH" >> "$GITHUB_ENV"
+          echo "generate_icons=$GENERATE_ICONS" >> "$GITHUB_OUTPUT"
+          echo "Rules source: $RULES_PATH"
+          echo "Generate icons: $GENERATE_ICONS"
+          if [ -n "$OVERRIDES_PATH" ]; then
+            echo "Overrides: $OVERRIDES_PATH"
+          fi
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install icon dependencies
+        if: steps.inputs.outputs.generate_icons == 'true'
+        run: |
+          python3 -m pip install --quiet Pillow
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+
+      - name: Compile ZOAF v2 base database
+        run: |
+          set -euo pipefail
+          test -f "$RULES_PATH" || { echo "::error::rules file not found: $RULES_PATH"; exit 1; }
+          mkdir -p /tmp/oaf-build dist
+          python3 package/zte/sqm-npu-policy/scripts/compile-oaf-db.py \
+            -i "$RULES_PATH" -o /tmp/oaf-build/oaf-v2.db
+          python3 - <<'PY'
+          import struct
+          from pathlib import Path
+
+          b = Path('/tmp/oaf-build/oaf-v2.db').read_bytes()
+          magic, ver, _flags, _reserved, nrec, plen, crc = struct.unpack_from('<4sHHQIII', b, 0)
+          assert magic == b'ZOAF' and ver == 2, f'unexpected v2 header: {magic!r} v{ver}'
+          apps = 0
+          off = 28
+          for _ in range(nrec):
+              kind = b[off]
+              if kind == 3:
+                  apps += 1
+                  off += 5 + b[off + 4]
+              elif kind == 1:
+                  off += 6 + b[off + 5]
+              elif kind == 2:
+                  nl, dl, rl, hl = b[off + 14:off + 18]
+                  off += 18 + nl + dl + rl + hl
+              else:
+                  raise SystemExit(f'unsupported record kind {kind} in v2 db')
+          assert apps > 0, 'rules source produced 0 applications; add at least one app/domain rule to oaf/rules.src'
+          print(f'ZOAF v2 base OK: records={nrec}, apps={apps}, payload={plen} bytes, crc32=0x{crc:08x}')
+          PY
+
+      - name: Generate icon pack and compile ZOAF v3
+        run: |
+          set -euo pipefail
+          ICON_DIR=/tmp/oaf-build/icons
+          if [ "$GENERATE_ICONS" = "true" ]; then
+            rm -rf "$ICON_DIR"
+            ICON_ARGS=(--db /tmp/oaf-build/oaf-v2.db --cfg "$RULES_PATH" --out "$ICON_DIR" --workers 24 --timeout 6)
+            if [ -n "$OVERRIDES_PATH" ]; then
+              test -f "$OVERRIDES_PATH" || { echo "::error::overrides file not found: $OVERRIDES_PATH"; exit 1; }
+              ICON_ARGS+=(--overrides "$OVERRIDES_PATH")
+            fi
+            python3 package/zte/luci-app-zte-sqm/tools/gen-app-icons.py "${ICON_ARGS[@]}"
+          else
+            ICON_DIR=oaf/icons
+            if [ ! -f "$ICON_DIR/sprite.webp" ] || [ ! -f "$ICON_DIR/apps.json" ]; then
+              echo "::error::generate_icons=false requires $ICON_DIR/sprite.webp and $ICON_DIR/apps.json"
+              exit 1
+            fi
+            echo "Using committed icon pack: $ICON_DIR"
+          fi
+          python3 package/zte/sqm-npu-policy/scripts/compile-oaf-db.py \
+            -i "$RULES_PATH" -o dist/oaf.db --icons-dir "$ICON_DIR"
+
+      - name: Verify ZOAF v3 artifact
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' | tee dist/oaf.db-info.txt
+          import hashlib
+          import struct
+          import zlib
+          from pathlib import Path
+
+          p = Path('dist/oaf.db')
+          b = p.read_bytes()
+          magic, ver, _flags, _reserved, nrec, plen, crc = struct.unpack_from('<4sHHQIII', b, 0)
+          assert magic == b'ZOAF', f'bad magic {magic!r}'
+          assert ver == 3, f'expected ZOAF v3, got v{ver}'
+          assert len(b) == 28 + plen, f'length mismatch: {len(b)} != 28+{plen}'
+          assert (zlib.crc32(b[28:]) & 0xFFFFFFFF) == crc, 'CRC32 mismatch'
+          print(f'Format: ZOAF v{ver}')
+          print(f'Records: {nrec}')
+          print(f'Payload: {plen} bytes')
+          print(f'Total: {len(b)} bytes')
+          print(f'CRC32: 0x{crc:08x} (OK)')
+          print(f'SHA256: {hashlib.sha256(b).hexdigest()}')
+          PY
+          sha256sum dist/oaf.db > dist/oaf.db.sha256
+          ls -lh dist/oaf.db dist/oaf.db-info.txt
+
+      - name: Upload oaf.db artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: oaf-db-v3
+          path: |
+            dist/oaf.db
+            dist/oaf.db-info.txt
+            dist/oaf.db.sha256
+          if-no-files-found: error
+          retention-days: 30

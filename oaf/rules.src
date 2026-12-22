@@ -1,0 +1,20 @@
+# ZWRT OAF 规则源文件（由 .github/workflows/build-oaf-db.yml 编译为 ZOAF v3 oaf.db）
+#
+# 语法：
+#   #class <分类> [@q0..@q7|@game|@bulk|@bt]
+#   [编号] 应用名:[协议;源端口;目的端口;域名列表;URI前缀;字节字典][...] [@目标队列]
+#   domain <域名后缀或*通配> <@q0..@q7|@game|@bulk|@bt> [分类·中文应用名]
+#
+# 修改本文件后 push，或到 Actions 手动运行：
+#   Build OAF rule database (ZOAF v3)
+# 然后在运行页面的 Artifacts 中下载 oaf-db-v3，再上传到 LuCI 的
+# 「外部编译规则库 (oaf.db)」。
+#
+# 下面是可以直接编译的示例规则，替换成自己的规则即可。
+
+#class 影音流媒 @q4
+5001 哔哩哔哩:[tcp;;;bilivideo.com;;] @q4
+domain bilibili.com q4 影音流媒·哔哩哔哩
+
+#class 游戏对战 @game
+5002 自建联机服:[udp;;8211;;;] @game
