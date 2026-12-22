@@ -211,7 +211,7 @@ zte-ponctl status
 | `wlan` 4 MiB | 不动（RO） | 主副本保留（实测 ZWRT 据此 applied） |
 | `parameter tags` 3 MiB | 不动（RO） | MAC/SN/LOID 保留 |
 
-已单独整理的光校准包：`P:\SK-D840\backup\optical-calib\`（`wlan/`、`usercfg/`、`tagparam/` 解包 + `raw/` 三个分区镜像 + `MD5SUMS.txt` + `README.md`）。
+建议单独整理一份离线光校准备份包（含 `wlan/`、`usercfg/`、`tagparam/` 解包 + `raw/` 三个分区镜像 + `MD5SUMS.txt`）妥善留存。
 
 ---
 

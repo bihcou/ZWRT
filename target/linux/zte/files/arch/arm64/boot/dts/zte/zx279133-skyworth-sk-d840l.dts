@@ -109,7 +109,7 @@
 	/*
 	 * Panel LEDs. Stock table (D840L's own DTB, `zxic,zx-leds`,
 	 * `sky_valied_vid = <0x2 0x4 0x5 0xc 0xd 0xe 0x0 0x1>`, i.e. valid for
-	 * this unit's vid=2 / TDY09):
+	 * this unit's vid=5 / TDY0A):
 	 *   PWR   gpio0.10 (on by default)
 	 *   PON   gpio3.15      LOS gpio0.9 (red)      INTERNET gpio1.8
 	 *   LAN1  RTL8226 PHY LED0 (&mdio1 led@0), LAN2..4 gpio4.3..5
@@ -229,7 +229,7 @@
 	status = "okay";
 };
 
-/* OEM S45BSP_power_and_driver_cap writes 0x10e20058=0x228420a2 for vid=2. */
+/* OEM S45BSP_power_and_driver_cap writes 0x10e20058=0x228420a2 for vid=5 (shared with vid=2). */
 &pinctrl {
 	zte,pad-cfg = <0x58 0x228420a2>;
 };
