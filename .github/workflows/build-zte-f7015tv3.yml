@@ -71,6 +71,10 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
+      - name: Patch Ruby package to disable JIT/ZJIT
+        run: |
+          patch -d "feeds/packages" -p1 --no-backup-if-mismatch -F0 < package/zwrt-ruby/patches/0001-disable-ruby-jit-zjit.patch
+
       - name: Seed .config and resolve it
         run: |
           set -euo pipefail
