@@ -24,6 +24,7 @@ on:
       - "target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-skyworth-sk-d840l.dts"
       - "target/linux/zte/image/boards/community/skyworth_sk-d840l.mk"
       - ".github/workflows/build-skyworth-sk-d840l.yml"
+      - "840config"
 
 permissions:
   contents: read
@@ -34,6 +35,7 @@ concurrency:
 
 env:
   PROFILE: skyworth_sk-d840l
+  CONFIG_FRAGMENT: 840config
   SEED_LINES: |
     CONFIG_TARGET_zte=y
     CONFIG_TARGET_zte_zx279133=y
@@ -79,15 +81,23 @@ jobs:
 
       - name: Seed .config and resolve it
         run: |
+          set -euo pipefail
           printf '%s\n' "$SEED_LINES" > .config
-          echo "seeded from profile stub" 
-          # defconfig is idempotent here; extra passes only guard against a tree
-          # whose tmp/.config-target.in was not generated yet.
+
+          if [ -f "$CONFIG_FRAGMENT" ]; then
+            grep -vE '^[[:space:]]*(#|$)' "$CONFIG_FRAGMENT" >> .config || true
+            echo "merged active selections from $CONFIG_FRAGMENT"
+          fi
+
           make defconfig
+
           for i in 1 2; do
             grep -q "^CONFIG_TARGET_zte_zx279133_DEVICE_${PROFILE}=y" .config && break
-            echo "profile missing after pass $i, re-running defconfig"
+            echo "profile missing after pass $i, re-seeding and running defconfig"
             printf '%s\n' "$SEED_LINES" > .config
+            if [ -f "$CONFIG_FRAGMENT" ]; then
+              grep -vE '^[[:space:]]*(#|$)' "$CONFIG_FRAGMENT" >> .config || true
+            fi
             make defconfig
           done
           grep -E "^CONFIG_TARGET_zte(=|_)|^CONFIG_TARGET_PROFILE" .config | head
@@ -102,10 +112,13 @@ jobs:
             echo "::error::CONFIG_TARGET_PROFILE is not set"; exit 1; }
           for sym in CONFIG_PACKAGE_kmod-zte-npu CONFIG_PACKAGE_zte-core \
                      CONFIG_PACKAGE_kmod-zte-npu-pon CONFIG_PACKAGE_zte-pon-tools \
-                     CONFIG_PACKAGE_luci-base; do
+                     CONFIG_PACKAGE_luci-base \
+                     CONFIG_PACKAGE_luci-app-filemanager CONFIG_PACKAGE_luci-app-openclash \
+                     CONFIG_PACKAGE_luci-app-samba4 CONFIG_PACKAGE_luci-app-upnp \
+                     CONFIG_PACKAGE_luci-app-zmesh CONFIG_PACKAGE_luci-app-zte-iptv; do
             grep -q "^${sym}=y" .config || { echo "::error::${sym} is not enabled"; exit 1; }
           done
-          echo "profile + PON + luci selections OK"
+          echo "profile + PON + LuCI selections OK"
 
       - name: Upload resolved .config
         uses: actions/upload-artifact@v4
