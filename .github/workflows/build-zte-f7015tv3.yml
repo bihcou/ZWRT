@@ -2,7 +2,7 @@ name: Build ZTE F7015TV3 image
 
 # Manual-only build for the ZTE ZXHN F7015TV3 profile (`zte_f7015tv3`).
 # The LuCI and dependency selection mirrors the committed D840L `840config`;
-# this fragment only replaces the board profile stub.
+# `f7015tv3config` keeps the same package set with the F7015TV3 board profile.
 
 on:
   workflow_dispatch:
@@ -16,7 +16,7 @@ on:
       - "target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-f7015tv3.dts"
       - "target/linux/zte/image/boards/community/zte_f7015tv3.mk"
       - ".github/workflows/build-zte-f7015tv3.yml"
-      - "840config"
+      - "f7015tv3config"
 
 permissions:
   contents: read
@@ -27,7 +27,7 @@ concurrency:
 
 env:
   PROFILE: zte_f7015tv3
-  CONFIG_FRAGMENT: 840config
+  CONFIG_FRAGMENT: f7015tv3config
   SEED_LINES: |
     CONFIG_TARGET_zte=y
     CONFIG_TARGET_zte_zx279133=y
@@ -76,10 +76,8 @@ jobs:
           set -euo pipefail
           printf '%s\n' "$SEED_LINES" > .config
 
-          # 840config carries the D840L board choice; exclude that device symbol
-          # here so this job's SEED_LINES own the F7015TV3 profile selection.
           if [ -f "$CONFIG_FRAGMENT" ]; then
-            grep -vE '^[[:space:]]*(#|$)|^[[:space:]]*CONFIG_TARGET_zte_zx279133_DEVICE_' "$CONFIG_FRAGMENT" >> .config || true
+            grep -vE '^[[:space:]]*(#|$)' "$CONFIG_FRAGMENT" >> .config || true
             echo "merged active selections from $CONFIG_FRAGMENT"
           fi
 
@@ -90,7 +88,7 @@ jobs:
             echo "profile missing after pass $i, re-seeding and running defconfig"
             printf '%s\n' "$SEED_LINES" > .config
             if [ -f "$CONFIG_FRAGMENT" ]; then
-              grep -vE '^[[:space:]]*(#|$)|^[[:space:]]*CONFIG_TARGET_zte_zx279133_DEVICE_' "$CONFIG_FRAGMENT" >> .config || true
+              grep -vE '^[[:space:]]*(#|$)' "$CONFIG_FRAGMENT" >> .config || true
             fi
             make defconfig
           done
