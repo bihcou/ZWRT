@@ -143,7 +143,7 @@ jobs:
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
             echo "::group::Retry target/linux single-threaded with verbose logs"
-            make -j1 V=s target/linux/compile 2>&1 | tee -a build.log
+            make -j1 V=s target/linux/compile 2>&1 | tee target-linux-build.log
             echo "::endgroup::"
           fi
           exit "$status"
@@ -173,6 +173,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: build-log-${{ env.PROFILE }}
-          path: build.log
+          path: |
+            build.log
+            target-linux-build.log
           if-no-files-found: ignore
           retention-days: 7
