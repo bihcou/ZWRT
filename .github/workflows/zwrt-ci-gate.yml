@@ -453,7 +453,6 @@ jobs:
           roles = []
           for dev in sorted(targets):
               if dev in UNVERIFIED_PROFILES:
-                  print(f"  [SKIP] {dev}: unverified skeleton excluded from defconfig gate")
                   continue
               body = expand_device(dev)
               if "ZTE_SR1010_COMMON_PACKAGES" in body or "kmod-zte-rtl8372n" in body:
@@ -467,6 +466,7 @@ jobs:
           PY
           )
 
+          echo "Board roles: $(echo "$DEVICE_ROLES" | tr '\n' ' ')"
           for entry in $DEVICE_ROLES; do
             dev="${entry%%:*}"
             role="${entry#*:}"
