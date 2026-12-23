@@ -144,8 +144,15 @@ jobs:
 
       - name: Build image
         run: |
+          set -o pipefail
           make -j$(nproc) 2>&1 | tee build.log
-          exit ${PIPESTATUS[0]}
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::group::Retry target/linux single-threaded with verbose logs"
+            make -j1 V=s target/linux/compile 2>&1 | tee -a build.log
+            echo "::endgroup::"
+          fi
+          exit "$status"
 
       - name: Collect outputs
         if: always()
