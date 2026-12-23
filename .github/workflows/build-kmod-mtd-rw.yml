@@ -1,0 +1,160 @@
+name: Build kmod-mtd-rw
+
+# Build only the kmod-mtd-rw package (ipk + uncompressed .ko) for the
+# SK-D840L firmware kernel, without building a full firmware image.
+#
+# Defaults to the exact commit used for the 2026-12-23 D840L firmware so the
+# resulting module matches that kernel's vermagic/ABI.
+
+on:
+  workflow_dispatch:
+    inputs:
+      zwrt_ref:
+        description: "ZWRT commit/ref to build against"
+        required: true
+        default: "2c17438308fdeb55c5ff0469174b792a7fd894db"
+      config_fragment:
+        description: "Board config fragment to merge"
+        required: true
+        default: "840config"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-kmod-mtd-rw-${{ github.ref }}-${{ inputs.zwrt_ref }}
+  cancel-in-progress: false
+
+env:
+  ZWRT_REF: ${{ inputs.zwrt_ref }}
+  CONFIG_FRAGMENT: ${{ inputs.config_fragment }}
+  TZ: Asia/Shanghai
+
+jobs:
+  build-kmod-mtd-rw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout requested ZWRT revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.zwrt_ref }}
+          fetch-depth: 0
+          submodules: false
+
+      - name: Show source revision
+        run: |
+          git rev-parse HEAD
+          git log -1 --format='%h %ad %s' --date=iso
+
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk /opt/ghc \
+                      /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
+                      "$AGENT_TOOLSDIRECTORY" || true
+          sudo docker image prune -af || true
+          sudo apt-get clean
+          df -h /
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
+            gettext git libncurses-dev libssl-dev python3-setuptools \
+            python3-dev rsync unzip zlib1g-dev file wget subversion \
+            time xxd ccache
+          sudo apt-get install -y python3-distutils || true
+
+      - name: Update feeds
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Patch Ruby package to disable JIT/ZJIT
+        run: |
+          if [ -f package/zwrt-ruby/patches/0001-disable-ruby-jit-zjit.patch ]; then
+            patch -d "feeds/packages" -p1 --no-backup-if-mismatch -F0 \
+              < package/zwrt-ruby/patches/0001-disable-ruby-jit-zjit.patch
+          fi
+
+      - name: Seed .config and enable kmod-mtd-rw
+        run: |
+          set -euo pipefail
+          cat > .config <<'EOF'
+          CONFIG_TARGET_zte=y
+          CONFIG_TARGET_zte_zx279133=y
+          CONFIG_TARGET_zte_zx279133_DEVICE_skyworth_sk-d840l=y
+          EOF
+
+          if [ -f "$CONFIG_FRAGMENT" ]; then
+            grep -vE '^[[:space:]]*(#|$)' "$CONFIG_FRAGMENT" >> .config || true
+          fi
+
+          # Explicitly enable the standalone MTD write-enabler module.
+          grep -v '^CONFIG_PACKAGE_kmod-mtd-rw=' .config > .config.tmp || true
+          printf 'CONFIG_PACKAGE_kmod-mtd-rw=y\n' >> .config.tmp
+          mv .config.tmp .config
+
+          make defconfig
+
+          grep -q '^CONFIG_TARGET_zte_zx279133_DEVICE_skyworth_sk-d840l=y' .config
+          grep -q '^CONFIG_PACKAGE_kmod-mtd-rw=y' .config
+          echo "resolved kmod-mtd-rw config:"
+          grep -E '^CONFIG_PACKAGE_kmod-mtd-rw=|^CONFIG_TARGET_zte_zx279133_DEVICE_' .config
+
+      - name: Upload resolved config
+        uses: actions/upload-artifact@v4
+        with:
+          name: resolved-config
+          path: .config
+          retention-days: 30
+
+      - name: Build kmod-mtd-rw only
+        run: |
+          set -o pipefail
+          make package/feeds/packages/mtd-rw/compile V=s -j"$(nproc)" 2>&1 | tee build-mtd-rw.log
+
+      - name: Collect module artifacts
+        if: always()
+        run: |
+          set -e
+          mkdir -p out
+
+          find bin -name 'kmod-mtd-rw_*.ipk' -exec cp -v {} out/ \;
+
+          while IFS= read -r ko; do
+            [ -n "$ko" ] || continue
+            cp -v "$ko" "out/$(basename "$ko")"
+          done < <(find build_dir -name 'mtd-rw.ko*' -type f 2>/dev/null | sort)
+
+          cp -f .config out/config.used || true
+          cp -f build-mtd-rw.log out/build-mtd-rw.log || true
+
+          if [ -f out/mtd-rw.ko ]; then
+            echo "--- module metadata ---"
+            strings out/mtd-rw.ko | grep -E '^vermagic=|^depends=|^name=' || true
+            sha256sum out/mtd-rw.ko | tee out/mtd-rw.ko.sha256
+          fi
+
+          find out -maxdepth 1 -type f -printf '%f %s bytes\n' | sort
+
+      - name: Upload kmod-mtd-rw artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kmod-mtd-rw-d840l-${{ inputs.zwrt_ref }}
+          path: out/*
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kmod-mtd-rw-build-log
+          path: build-mtd-rw.log
+          if-no-files-found: ignore
+          retention-days: 7
