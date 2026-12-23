@@ -142,8 +142,13 @@ jobs:
           make -j$(nproc) 2>&1 | tee build.log
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
-            echo "::group::Retry target/linux install single-threaded with verbose logs"
+            echo "::group::Retry target/linux install with verbose raw logs"
+            set -x
+            make -j1 V=s target/linux/prepare 2>&1 | tee target-linux-prepare.log || true
+            make -j1 V=s target/linux/compile 2>&1 | tee target-linux-compile.log || true
             make -j1 V=s target/linux/install 2>&1 | tee target-linux-install.log || true
+            make -j1 V=s -C image compile install TARGET_BUILD=1 2>&1 | tee target-linux-image-install.log || true
+            set +x
             echo "::endgroup::"
           fi
           exit "$status"
@@ -175,6 +180,9 @@ jobs:
           name: build-log-${{ env.PROFILE }}
           path: |
             build.log
+            target-linux-prepare.log
+            target-linux-compile.log
             target-linux-install.log
+            target-linux-image-install.log
           if-no-files-found: ignore
           retention-days: 7
