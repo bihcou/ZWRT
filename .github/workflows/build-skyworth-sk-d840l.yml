@@ -148,8 +148,8 @@ jobs:
           make -j$(nproc) 2>&1 | tee build.log
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
-            echo "::group::Retry target/linux single-threaded with verbose logs"
-            make -j1 V=s target/linux/compile 2>&1 | tee target-linux-build.log
+            echo "::group::Retry target/linux install single-threaded with verbose logs"
+            make -j1 V=s target/linux/install 2>&1 | tee target-linux-install.log || true
             echo "::endgroup::"
           fi
           exit "$status"
@@ -181,6 +181,6 @@ jobs:
           name: build-log
           path: |
             build.log
-            target-linux-build.log
+            target-linux-install.log
           if-no-files-found: ignore
           retention-days: 7
