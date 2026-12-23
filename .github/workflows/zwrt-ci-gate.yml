@@ -450,6 +450,7 @@ jobs:
               return "\n".join(parts)
 
           UNVERIFIED_PROFILES = {"zte_zxslc-sr7410"}
+          roles = []
           for dev in sorted(targets):
               if dev in UNVERIFIED_PROFILES:
                   print(f"  [SKIP] {dev}: unverified skeleton excluded from defconfig gate")
@@ -461,7 +462,8 @@ jobs:
                   role = "pon-onu"
               else:
                   role = "other"
-              print(f"{dev}:{role}")
+              roles.append(f"{dev}:{role}")
+          print("\n".join(roles))
           PY
           )
 
