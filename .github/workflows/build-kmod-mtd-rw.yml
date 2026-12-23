@@ -99,17 +99,30 @@ jobs:
           mv .config.tmp .config
 
           make defconfig
+          cp .config resolved.config
 
           grep -q '^CONFIG_TARGET_zte_zx279133_DEVICE_skyworth_sk-d840l=y' .config
           grep -q '^CONFIG_PACKAGE_kmod-mtd-rw=y' .config
           echo "resolved kmod-mtd-rw config:"
           grep -E '^CONFIG_PACKAGE_kmod-mtd-rw=|^CONFIG_TARGET_zte_zx279133_DEVICE_' .config
 
+      - name: Prepare host tools
+        run: |
+          set -o pipefail
+          make tools/install V=s -j"$(nproc)" 2>&1 | tee build-host-tools.log
+
+      - name: Prepare toolchain and target kernel
+        run: |
+          set -o pipefail
+          make toolchain/install V=s -j"$(nproc)" 2>&1 | tee build-toolchain.log
+          make target/linux/prepare V=s -j"$(nproc)" 2>&1 | tee build-kernel-prepare.log
+          make target/linux/compile V=s -j"$(nproc)" 2>&1 | tee build-kernel.log
+
       - name: Upload resolved config
         uses: actions/upload-artifact@v4
         with:
           name: resolved-config
-          path: .config
+          path: resolved.config
           retention-days: 30
 
       - name: Build kmod-mtd-rw only
@@ -131,7 +144,9 @@ jobs:
           done < <(find build_dir -name 'mtd-rw.ko*' -type f 2>/dev/null | sort)
 
           cp -f .config out/config.used || true
-          cp -f build-mtd-rw.log out/build-mtd-rw.log || true
+          for log in build-*.log; do
+            [ -f "$log" ] && cp -f "$log" out/ || true
+          done
 
           if [ -f out/mtd-rw.ko ]; then
             echo "--- module metadata ---"
@@ -155,6 +170,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: kmod-mtd-rw-build-log
-          path: build-mtd-rw.log
+          path: build-*.log
           if-no-files-found: ignore
           retention-days: 7
