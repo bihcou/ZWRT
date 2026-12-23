@@ -136,7 +136,7 @@ jobs:
           set -e
           mkdir -p out
 
-          find bin -name 'kmod-mtd-rw_*.ipk' -exec cp -v {} out/ \;
+          find bin -type f \( -name 'kmod-mtd-rw_*.ipk' -o -name 'kmod-mtd-rw-*.apk' \) -exec cp -v {} out/ \;
 
           while IFS= read -r ko; do
             [ -n "$ko" ] || continue
