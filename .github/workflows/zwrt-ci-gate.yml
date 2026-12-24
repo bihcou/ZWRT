@@ -64,11 +64,6 @@ jobs:
               "zte_f7005mv3",
               "zte_g7615",
           )
-          # Board skeletons that have not been verified on real hardware must not
-          # block PR gates until their DTS/PHY/LED/button wiring is confirmed.
-          UNVERIFIED_PROFILES = {
-              "zte_zxslc-sr7410",
-          }
           HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
           RETIRED_RE = re.compile(
               r"\b(?:ZTE_RELEASE_HARDEN|ZTE_OBF_ENABLE|ZTE_STRIP_KMOD|ZTE_COLD_OBF|"
@@ -236,9 +231,6 @@ jobs:
                   fails.append(f"Missing core official board profile `{core}` in target/linux/zte/image/")
 
           for slug in sorted(target_devices):
-              if slug in UNVERIFIED_PROFILES:
-                  warns.append(f"Unverified skeleton profile `{slug}` is skipped by the board gate")
-                  continue
               if slug not in defined_devices:
                   fails.append(f"TARGET_DEVICES lists `{slug}` without a matching `define Device/{slug}` block")
                   continue
@@ -399,13 +391,8 @@ jobs:
 
           echo "Compiling verified ZTE Device Trees (gcc -E + dtc)..."
           DTS_COUNT=0
-          UNVERIFIED_DTS="zx279133-zte-sr7410"
           for dts in "$KDIR"/arch/arm64/boot/dts/zte/*.dts; do
             base=$(basename "$dts" .dts)
-            if [ "$base" = "$UNVERIFIED_DTS" ]; then
-              echo "  [SKIP] ${base}.dts (unverified skeleton excluded from gate)"
-              continue
-            fi
             gcc -E -nostdinc \
               -I"$KDIR/include" \
               -I"$KDIR/arch/arm64/boot/dts" \
@@ -449,11 +436,8 @@ jobs:
                   parts.append(expand_device(parent, seen))
               return "\n".join(parts)
 
-          UNVERIFIED_PROFILES = {"zte_zxslc-sr7410"}
           roles = []
           for dev in sorted(targets):
-              if dev in UNVERIFIED_PROFILES:
-                  continue
               body = expand_device(dev)
               if "ZTE_SR1010_COMMON_PACKAGES" in body or "kmod-zte-rtl8372n" in body:
                   role = "dsa-router"

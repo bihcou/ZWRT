@@ -66,6 +66,7 @@ define Package/zmeshd-ir/config
 
 	config ZMESH_ZTE_ROOMPON
 		bool "ZTE OEM: RoomPON master for stock ZTE FTTR slaves"
+		default y if TARGET_zte
 		default n
 		help
 		  Stock ZTE FTTR slaves (G1615 family) register and are managed

@@ -1,0 +1,197 @@
+name: Build SK-D840L image
+
+# Manual-only build for the Skyworth SK-D840L profile (`skyworth_sk-d840l`).
+#
+# The seed is the 3-line profile stub below; feeds + `make defconfig` resolve it
+# inside the job (no committed .config: the repo-wide static gate refuses a
+# `configs/` directory, and DEVICE_PACKAGES in the board .mk already pulls the
+# NPU/PON/luci set). The resolved .config is uploaded as a run artifact instead.
+#
+# NOTE the profile name uses a hyphen: the symbol is
+# CONFIG_TARGET_zte_zx279133_DEVICE_skyworth_sk-d840l (derived from
+# `define Device/skyworth_sk-d840l`). An underscore there is silently treated as
+# an unknown symbol and kconfig falls back to the default profile.
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload_packages:
+        description: "Also upload the package archive (ipk/apk)"
+        type: boolean
+        default: false
+  push:
+    paths:
+      - "target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-skyworth-sk-d840l.dts"
+      - "target/linux/zte/image/boards/community/skyworth_sk-d840l.mk"
+      - ".github/workflows/build-skyworth-sk-d840l.yml"
+      - "840config"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-sk-d840l-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PROFILE: skyworth_sk-d840l
+  CONFIG_FRAGMENT: 840config
+  SEED_LINES: |
+    CONFIG_TARGET_zte=y
+    CONFIG_TARGET_zte_zx279133=y
+    CONFIG_TARGET_zte_zx279133_DEVICE_skyworth_sk-d840l=y
+  TZ: Asia/Shanghai
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # scripts/getver.sh needs history
+          submodules: false
+
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk /opt/ghc \
+                      /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
+                      "$AGENT_TOOLSDIRECTORY" || true
+          sudo docker image prune -af || true
+          sudo apt-get clean
+          df -h /
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
+            gettext git libncurses-dev libssl-dev python3-setuptools \
+            python3-dev rsync unzip zlib1g-dev file wget subversion \
+            time xxd ccache
+          sudo apt-get install -y python3-distutils || true
+
+      - name: Update feeds
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Patch Ruby package to disable JIT/ZJIT
+        run: |
+          patch -d "feeds/packages" -p1 --no-backup-if-mismatch -F0 < package/zwrt-ruby/patches/0001-disable-ruby-jit-zjit.patch
+
+      - name: Seed .config and resolve it
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$SEED_LINES" > .config
+
+          if [ -f "$CONFIG_FRAGMENT" ]; then
+            grep -vE '^[[:space:]]*(#|$)' "$CONFIG_FRAGMENT" >> .config || true
+            echo "merged active selections from $CONFIG_FRAGMENT"
+          fi
+
+          make defconfig
+
+          for i in 1 2; do
+            grep -q "^CONFIG_TARGET_zte_zx279133_DEVICE_${PROFILE}=y" .config && break
+            echo "profile missing after pass $i, re-seeding and running defconfig"
+            printf '%s\n' "$SEED_LINES" > .config
+            if [ -f "$CONFIG_FRAGMENT" ]; then
+              grep -vE '^[[:space:]]*(#|$)' "$CONFIG_FRAGMENT" >> .config || true
+            fi
+            make defconfig
+          done
+          grep -E "^CONFIG_TARGET_zte(=|_)|^CONFIG_TARGET_PROFILE" .config | head
+
+      - name: Verify board profile and key packages
+        run: |
+          grep -q "^CONFIG_TARGET_zte_zx279133_DEVICE_${PROFILE}=y" .config || {
+            echo "::error::$PROFILE is not enabled in .config"
+            grep -o "CONFIG_TARGET_zte_zx279133_DEVICE_[a-z0-9_-]*" .config | sort -u | head -30
+            exit 1; }
+          grep -q '^CONFIG_TARGET_PROFILE="DEVICE_' .config || {
+            echo "::error::CONFIG_TARGET_PROFILE is not set"; exit 1; }
+          for sym in CONFIG_PACKAGE_kmod-zte-npu CONFIG_PACKAGE_zte-core \
+                     CONFIG_PACKAGE_kmod-zte-npu-pon CONFIG_PACKAGE_zte-pon-tools \
+                     CONFIG_PACKAGE_luci-base \
+                     CONFIG_PACKAGE_luci-app-filemanager CONFIG_PACKAGE_luci-app-openclash \
+                     CONFIG_PACKAGE_luci-app-samba4 CONFIG_PACKAGE_luci-app-upnp \
+                     CONFIG_PACKAGE_luci-app-zmesh CONFIG_PACKAGE_luci-app-zte-iptv; do
+            grep -q "^${sym}=y" .config || { echo "::error::${sym} is not enabled"; exit 1; }
+          done
+          echo "profile + PON + LuCI selections OK"
+
+      - name: Upload resolved .config
+        uses: actions/upload-artifact@v4
+        with:
+          name: resolved-config
+          path: .config
+          retention-days: 30
+
+      - name: Cache downloads
+        uses: actions/cache@v4
+        with:
+          path: dl
+          key: zwrt-dl-${{ hashFiles('target/linux/zte/image/boards/community/skyworth_sk-d840l.mk') }}-${{ github.run_id }}
+          restore-keys: |
+            zwrt-dl-
+
+      - name: Download sources
+        run: make -j$(nproc) download
+
+      - name: Build image
+        run: |
+          set -o pipefail
+          status=0
+          set +e
+          make -j$(nproc) 2>&1 | tee build.log
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo "::group::Retry target/linux install with verbose raw logs"
+            set -x
+            make -j1 V=s target/linux/prepare 2>&1 | tee target-linux-prepare.log || true
+            make -j1 V=s target/linux/compile 2>&1 | tee target-linux-compile.log || true
+            make -j1 V=s target/linux/install 2>&1 | tee target-linux-install.log || true
+            make -j1 V=s -C image compile install TARGET_BUILD=1 2>&1 | tee target-linux-image-install.log || true
+            set +x
+            echo "::endgroup::"
+          fi
+          exit "$status"
+
+      - name: Collect outputs
+        if: always()
+        run: |
+          mkdir -p out
+          find bin/targets -maxdepth 3 -type f \
+            \( -name '*sysupgrade.bin' -o -name '*initramfs.itb' -o -name '*.manifest' \
+               -o -name 'sha256sums' -o -name 'profiles.json' -o -name 'config.buildinfo' \) \
+            -exec cp -v {} out/ \; || true
+          cp -f .config out/config.used || true
+          ls -l out || true
+
+      - name: Upload firmware artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PROFILE }}-firmware
+          path: out/*
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: |
+            build.log
+            target-linux-prepare.log
+            target-linux-compile.log
+            target-linux-install.log
+            target-linux-image-install.log
+          if-no-files-found: ignore
+          retention-days: 7
