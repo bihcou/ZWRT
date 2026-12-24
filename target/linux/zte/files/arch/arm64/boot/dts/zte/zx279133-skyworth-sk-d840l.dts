@@ -12,12 +12,11 @@
  *
  *  - SoC:      ZTE ZXIC ZX279133 (dual Cortex-A53), 512 MiB DDR @ 0x80000000
  *  - Flash:    256 MiB SPI-NAND Winbond (JEDEC ef aa 22, 128 KiB eraseblock)
- *              on &spifc (stock DT: controller <0x7735940> = 125 MHz,
- *              flash@0 <0x632EA00> = 104 MHz). ZX279133 sfc_wclk is derived
- *              from clk100m (pll_lsp / 20) and only divides down, so 104 MHz
- *              cannot be generated (actual ceiling is 100 MHz). Keep 50 MHz
- *              like the other ZX279133 boards because the current SFC config
- *              lacks 100 MHz RX sample-delay calibration.
+ *              on &spifc using stock DT limits: controller <0x7735940> =
+ *              125 MHz, flash@0 <0x632EA00> = 104 MHz. ZX279133 sfc_wclk is
+ *              derived from clk100m (pll_lsp / 20) and only divides down, so
+ *              the driver programs 100 MHz (not 104 MHz). 100 MHz RX
+ *              sample-delay calibration is still unverified on this board.
  *              Stock layout (from /proc/mtd):
  *                whole 256M @0x0, boot 2M @0x0, kernel0 6M @0x200000,
  *                kernel1 6M @0x800000, usercfg 10M @0xe00000,
@@ -306,16 +305,17 @@
 };
 
 &spifc {
-	/* sfc_wclk is fed from clk100m; 50 MHz selects div=2. Stock's 104 MHz
-	 * flash limit rounds down to the uncalibrated 100 MHz rate. */
-	spi-max-frequency = <50000000>;
+	/* Stock DT controller ceiling <0x7735940> = 125 MHz; sfc_wclk comes from
+	 * clk100m and only divides down, so the active rate is 100 MHz. */
+	spi-max-frequency = <125000000>;
 	status = "okay";
 
 	flash@0 {
 		compatible = "spi-nand";
 		reg = <0>;
 		partitions-only;
-		spi-max-frequency = <50000000>;
+		/* Stock DT flash ceiling <0x632EA00> = 104 MHz. */
+		spi-max-frequency = <104000000>;
 		spi-tx-bus-width = <1>;
 		spi-rx-bus-width = <1>;
 
