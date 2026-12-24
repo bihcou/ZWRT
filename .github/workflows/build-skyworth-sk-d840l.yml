@@ -145,8 +145,11 @@ jobs:
       - name: Build image
         run: |
           set -o pipefail
+          status=0
+          set +e
           make -j$(nproc) 2>&1 | tee build.log
           status=${PIPESTATUS[0]}
+          set -e
           if [ "$status" -ne 0 ]; then
             echo "::group::Retry target/linux install with verbose raw logs"
             set -x
