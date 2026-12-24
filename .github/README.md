@@ -1,7 +1,9 @@
 # ZWRT-FCM
 
 ZWRT-FCM 是基于 [ZWRT](https://github.com/fxfall/ZWRT/) 加入[FanchmWrt](https://github.com/fanchmwrt/fanchmwrt)高级功能的项目，相比ZWRT，加入了应用过滤、上网控制、网址过滤、上网审计、终端列表、网络拓扑等，
-加入的FanchmWrt新特性请遵循原项目的协议(https://github.com/fanchmwrt/fanchmwrt)，而ZWRT基础功能协议和注意事项请阅读下方的说明文档。  
+加入的FanchmWrt新特性请遵循原项目的协议，而ZWRT基础功能协议和注意事项请阅读下方的说明文档。  
+
+FanchnWrt项目地址： [https://github.com/fanchmwrt/fanchmwrt](https://github.com/fanchmwrt/fanchmwrt)
 
 [上游原文](../README.md) · [编译指南](../docs/build-and-packages/build-guide.md) · [刷机指南](../docs/flashing/README.md) 
 
