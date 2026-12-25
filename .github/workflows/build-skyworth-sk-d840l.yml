@@ -20,11 +20,9 @@ on:
         type: boolean
         default: false
   push:
-    paths:
-      - "target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-skyworth-sk-d840l.dts"
-      - "target/linux/zte/image/boards/community/skyworth_sk-d840l.mk"
-      - ".github/workflows/build-skyworth-sk-d840l.yml"
-      - "840config"
+    # 任何 push 到 next 都重编 D840L（固件随上游同步自动出包）
+    branches:
+      - next
 
 permissions:
   contents: read
