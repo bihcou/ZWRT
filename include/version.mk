@@ -29,15 +29,8 @@ sanitize = $(call tolower,$(subst _,-,$(subst $(space),-,$(1))))
 VERSION_NUMBER:=$(call qstrip,$(CONFIG_VERSION_NUMBER))
 VERSION_NUMBER:=$(if $(VERSION_NUMBER),$(VERSION_NUMBER),25.12-SNAPSHOT)
 
-# ZWRT: stamp the firmware description (LuCI status page, /etc/openwrt_release,
-# console banner) with the date the image was actually built instead of the git
-# revision. Evaluated at build time, in local time (Asia/Shanghai). Set
-# CONFIG_VERSION_CODE to override; the git revision stays available as
-# DISTRIB_REVISION (%R) and in the build log.
-BUILD_DATE:=$(shell TZ=Asia/Shanghai date +%Y-%m-%d)
-
 VERSION_CODE:=$(call qstrip,$(CONFIG_VERSION_CODE))
-VERSION_CODE:=$(if $(VERSION_CODE),$(VERSION_CODE),$(BUILD_DATE))
+VERSION_CODE:=$(if $(VERSION_CODE),$(VERSION_CODE),$(REVISION))
 
 VERSION_REPO:=$(call qstrip,$(CONFIG_VERSION_REPO))
 VERSION_REPO:=$(if $(VERSION_REPO),$(VERSION_REPO),https://downloads.immortalwrt.org/releases/25.12-SNAPSHOT)
@@ -99,6 +92,10 @@ define sed_escape
 $(subst &,\&,$(subst $(comma),\$(comma),$(subst ','\'',$(subst \,\\,$(1)))))
 endef
 #'
+
+# ZWRT local-only: build-date stamp, evaluated before VERSION_SED_SCRIPT below.
+# The logic lives in include/zwrt-version.mk, which upstream does not have.
+-include $(INCLUDE_DIR)/zwrt-version.mk
 
 VERSION_SED_SCRIPT:=$(SED) 's,%U,$(call sed_escape,$(VERSION_REPO)),g' \
 	-e 's,%V,$(call sed_escape,$(VERSION_NUMBER)),g' \
