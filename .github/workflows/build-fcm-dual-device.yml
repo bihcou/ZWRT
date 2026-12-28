@@ -30,32 +30,68 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  prepare:
+    name: Select FCM boards
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - name: Build matrix JSON
+        id: select
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          SELECTED_BOARD: ${{ github.event.inputs.board || 'all' }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+
+          boards = {
+              "d840l": {
+                  "board": "d840l",
+                  "profile": "skyworth_sk-d840l",
+                  "config_fragment": "840config",
+                  "board_mk": "target/linux/zte/image/boards/community/skyworth_sk-d840l.mk",
+                  "seed_lines": (
+                      "CONFIG_TARGET_zte=y\n"
+                      "CONFIG_TARGET_zte_zx279133=y\n"
+                      "CONFIG_TARGET_zte_zx279133_DEVICE_skyworth_sk-d840l=y\n"
+                  ),
+              },
+              "f7015tv3": {
+                  "board": "f7015tv3",
+                  "profile": "zte_f7015tv3",
+                  "config_fragment": "f7015tv3config",
+                  "board_mk": "target/linux/zte/image/boards/community/zte_f7015tv3.mk",
+                  "seed_lines": (
+                      "CONFIG_TARGET_zte=y\n"
+                      "CONFIG_TARGET_zte_zx279133=y\n"
+                      "CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7015tv3=y\n"
+                  ),
+              },
+          }
+
+          event_name = os.environ.get("EVENT_NAME", "")
+          selected = os.environ.get("SELECTED_BOARD", "all")
+          if event_name == "workflow_dispatch" and selected in boards:
+              chosen = [selected]
+          else:
+              chosen = list(boards)
+
+          payload = {"include": [boards[name] for name in chosen]}
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("matrix=" + json.dumps(payload, separators=(",", ":")) + "\n")
+          print(f"Selected boards: {', '.join(chosen)}")
+          PY
+
   build:
     name: Build ${{ matrix.board }}
+    needs: prepare
     runs-on: ubuntu-latest
     timeout-minutes: 350
-    if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.board == 'all' || github.event.inputs.board == matrix.board }}
-
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - board: d840l
-            profile: skyworth_sk-d840l
-            config_fragment: 840config
-            board_mk: target/linux/zte/image/boards/community/skyworth_sk-d840l.mk
-            seed_lines: |
-              CONFIG_TARGET_zte=y
-              CONFIG_TARGET_zte_zx279133=y
-              CONFIG_TARGET_zte_zx279133_DEVICE_skyworth_sk-d840l=y
-          - board: f7015tv3
-            profile: zte_f7015tv3
-            config_fragment: f7015tv3config
-            board_mk: target/linux/zte/image/boards/community/zte_f7015tv3.mk
-            seed_lines: |
-              CONFIG_TARGET_zte=y
-              CONFIG_TARGET_zte_zx279133=y
-              CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7015tv3=y
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
 
     env:
       PROFILE: ${{ matrix.profile }}
