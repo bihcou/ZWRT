@@ -457,6 +457,7 @@ zmesh_err_t zmesh_ext_parse_roam_flush(const uint8_t *payload, size_t len,
 
 /* M2: IEEE 802.11k Neighbor Report & Annex E Global Operating Class (FG-ZRM-08, 09, 10) */
 bool    zmesh_is_verified_unicast_bssid(const uint8_t mac[6]);
+bool    zmesh_is_valid_primary_channel(uint8_t band, uint8_t ch);
 uint8_t zmesh_calc_global_opclass(uint8_t band, uint8_t ch, uint16_t bw_mhz);
 size_t  zmesh_build_11k_nr_body(const uint8_t bssid[6], uint8_t band, uint8_t ch,
 				uint16_t bw_mhz, bool is_he, bool is_11r,
@@ -526,6 +527,11 @@ zmesh_err_t zmesh_ext_verify_cmdu(const uint8_t *cmdu_buf, size_t cmdu_len,
 /* IEEE 1905.1 Topology Query builder & standard Topology Response TLV extractor */
 zmesh_err_t zmesh_1905_build_topo_query(uint8_t *buf, size_t cap, size_t *out_len,
 					uint16_t mid);
+zmesh_err_t zmesh_1905_append_zte_dev_iden_ext(uint8_t *cmdu_buf, size_t cap,
+					       size_t *len_inout,
+					       const uint8_t al_mac[6],
+					       const char *model,
+					       const char *market_sign);
 void zmesh_1905_extract_topo_tlvs(const struct zmesh_tlv_index *tlvs,
 				  struct zmesh_node_ir *node);
 
