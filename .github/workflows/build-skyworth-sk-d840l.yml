@@ -137,6 +137,14 @@ jobs:
           restore-keys: |
             zwrt-dl-
 
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: zwrt-ccache-d840l-${{ hashFiles('target/linux/zte/image/boards/community/skyworth_sk-d840l.mk') }}
+          restore-keys: |
+            zwrt-ccache-
+
       - name: Download sources
         run: make -j$(nproc) download
 
