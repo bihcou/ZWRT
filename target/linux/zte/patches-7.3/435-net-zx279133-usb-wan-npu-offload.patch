@@ -48,7 +48,7 @@ Signed-off-by: OpenWrt ZTE ZX279133 Maintainers <maintainers@immortalwrt.org>
  #endif
 --- /dev/null
 +++ b/drivers/net/ethernet/zte/zx279133-usb.h
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,82 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +#ifndef _ZX279133_USB_H
 +#define _ZX279133_USB_H
@@ -96,6 +96,7 @@ Signed-off-by: OpenWrt ZTE ZX279133 Maintainers <maintainers@immortalwrt.org>
 +	bool phy_saved;
 +	bool np_saved;
 +	bool vport_hw_active;
++	u8 bind_seq;	/* SMAC0 counter owner, under datapath_lock */
 +	u16 phy_bmcr;
 +	u16 phy_reg15;
 +	u16 phy_reg17;
@@ -132,7 +133,7 @@ Signed-off-by: OpenWrt ZTE ZX279133 Maintainers <maintainers@immortalwrt.org>
 +#endif
 --- /dev/null
 +++ b/drivers/net/ethernet/zte/zx279133-usb.c
-@@ -0,0 +1,848 @@
+@@ -0,0 +1,849 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * ZTE ZX279133 USB WAN NPU hardware flow offload & SMAC0/PHY10 SQM shaper
@@ -788,6 +789,7 @@ Signed-off-by: OpenWrt ZTE ZX279133 Maintainers <maintainers@immortalwrt.org>
 +		    zx279133_usb_bind_eligible(eth, cand) &&
 +		    !zx279133_wifi_bind_usb_vport(eth, cand, &usb->vport)) {
 +			usb->gro_lro_saved = saved_feat;
++			usb->bind_seq++;
 +			rcu_assign_pointer(usb->usb_ndev, cand);
 +			ndev = cand;
 +			cand = NULL;
@@ -1042,7 +1044,7 @@ Signed-off-by: OpenWrt ZTE ZX279133 Maintainers <maintainers@immortalwrt.org>
  	u32 ppu_firmware_crc32;
  	bool vid_key_active;
  	bool ppu_version_valid;
-@@ -1586,6 +1589,7 @@
+@@ -1587,6 +1590,7 @@
  void zx279133_flow_offload_flush(struct zx279133_eth *eth);
  int zx279133_flow_offload_reset(struct zx279133_eth *eth);
  bool zx279133_flow_offload_active(struct zx279133_eth *eth);
@@ -1485,7 +1487,7 @@ Signed-off-by: OpenWrt ZTE ZX279133 Maintainers <maintainers@immortalwrt.org>
  			if (static_branch_unlikely(&zte_wifi_offload_needed_key) ||
  			    woe_active) {
  				u32 meta0_wifi = le32_to_cpu(READ_ONCE(desc->metadata[0]));
-@@ -1743,8 +1757,21 @@
+@@ -1746,8 +1760,21 @@
  				goto release_desc;
  			}
  
@@ -1509,7 +1511,7 @@ Signed-off-by: OpenWrt ZTE ZX279133 Maintainers <maintainers@immortalwrt.org>
  				if (eth->woe_ext_desc_32b) {
  					if (!zx279133_qca_woe_rx_copy(eth, napi,
  								      desc, skb))
-@@ -1878,7 +1905,8 @@
+@@ -1881,7 +1908,8 @@
  							       skb);
  			skb->protocol = eth_type_trans(skb, rx_ndev);
  			napi_gro_receive(napi, skb);
@@ -1519,7 +1521,7 @@ Signed-off-by: OpenWrt ZTE ZX279133 Maintainers <maintainers@immortalwrt.org>
  		}
  		goto release_desc;
  
-@@ -3120,6 +3148,96 @@
+@@ -3123,6 +3151,96 @@
  }
  EXPORT_SYMBOL_GPL(zx279133_idm_omci_xmit_ppu);
  
@@ -1616,7 +1618,7 @@ Signed-off-by: OpenWrt ZTE ZX279133 Maintainers <maintainers@immortalwrt.org>
  int zx279133_idm_wifi_xmit_ppu(struct zx279133_eth *eth, struct sk_buff *skb,
  			       u8 vport)
  {
-@@ -3166,7 +3284,12 @@
+@@ -3169,7 +3287,12 @@
  	desc->metadata[0] = cpu_to_le32(ZX279133_IDM_TX_CONTROL);
  	desc->metadata[1] = cpu_to_le32(ZX279133_IDM_TX_META1_WIFI_UP |
  					((u32)(vport & 0x3fU) << 16));
