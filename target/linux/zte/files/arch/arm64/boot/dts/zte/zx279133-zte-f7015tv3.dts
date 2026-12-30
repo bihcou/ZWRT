@@ -125,15 +125,23 @@
 	txp-gpios = <&gpio2 2 GPIO_ACTIVE_LOW>;
 };
 
+/*
+ * Factory U-Boot FDT asks for 125 MHz on the controller and 104 MHz on the
+ * SPI-NAND die (0x7735940 / 0x632EA00). sfc_wclk is fed from clk100m
+ * (pll_lsp 2000 MHz / 20), so 100 MHz is the real ceiling; anything above
+ * it is silently clamped by the clock framework. Both nodes therefore carry
+ * the achievable 100 MHz. Runtime rate confirmed on the SK-D840L sibling
+ * (same SoC clock tree): /sys/kernel/debug/clk/sfc_wclk/clk_rate = 100000000.
+ */
 &spifc {
-	spi-max-frequency = <50000000>;
+	spi-max-frequency = <100000000>;
 	status = "okay";
 
 	flash@0 {
 		compatible = "spi-nand";
 		reg = <0>;
 		partitions-only;
-		spi-max-frequency = <50000000>;
+		spi-max-frequency = <100000000>;
 		spi-tx-bus-width = <1>;
 		spi-rx-bus-width = <1>;
 
