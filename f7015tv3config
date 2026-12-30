@@ -103,3 +103,8 @@ CONFIG_ZMESH_ZTE_ROOMPON=y
 CONFIG_DEVEL=y
 CONFIG_CCACHE=y
 CONFIG_CCACHE_DIR=""
+
+# OpenONU theme (Live Status Center, ZWRT port)
+CONFIG_PACKAGE_luci-theme-openonu=y
+CONFIG_PACKAGE_ucode-mod-fs=y
+CONFIG_PACKAGE_ucode-mod-ubus=y
