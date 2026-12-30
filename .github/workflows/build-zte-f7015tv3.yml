@@ -127,9 +127,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: dl
-          key: zwrt-dl-f7015tv3-${{ hashFiles('target/linux/zte/image/boards/community/zte_f7015tv3.mk') }}-${{ github.run_id }}
+          key: zwrt-dl-f7015tv3-${{ hashFiles('target/linux/zte/image/boards/community/zte_f7015tv3.mk') }}
           restore-keys: |
-            zwrt-dl-
+            zwrt-dl-f7015tv3-
 
       - name: Cache ccache
         uses: actions/cache@v4
