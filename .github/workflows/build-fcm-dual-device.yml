@@ -223,6 +223,14 @@ jobs:
           restore-keys: |
             zwrt-dl-fcm-${{ matrix.board }}-
 
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: zwrt-ccache-fcm-${{ matrix.board }}-${{ hashFiles(matrix.board_mk) }}
+          restore-keys: |
+            zwrt-ccache-fcm-${{ matrix.board }}-
+
       - name: Download sources
         run: make -j$(nproc) download
 
