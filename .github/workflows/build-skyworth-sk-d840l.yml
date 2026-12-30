@@ -133,9 +133,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: dl
-          key: zwrt-dl-${{ hashFiles('target/linux/zte/image/boards/community/skyworth_sk-d840l.mk') }}-${{ github.run_id }}
+          key: zwrt-dl-d840l-${{ hashFiles('target/linux/zte/image/boards/community/skyworth_sk-d840l.mk') }}
           restore-keys: |
-            zwrt-dl-
+            zwrt-dl-d840l-
 
       - name: Cache ccache
         uses: actions/cache@v4
