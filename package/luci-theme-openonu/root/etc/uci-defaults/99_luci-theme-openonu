@@ -1,0 +1,10 @@
+#!/bin/sh
+# ZWRT port: only *register* the theme. Never switch mediaurlbase and never
+# rename the device hostname here — ZWRT users keep their own theme/hostname
+# until they explicitly activate OpenONU (see README "切换/回滚").
+
+[ -n "$(uci -q get luci.themes.OpenONU)" ] || \
+	uci set luci.themes.OpenONU='/luci-static/openonu'
+uci commit luci
+
+exit 0
