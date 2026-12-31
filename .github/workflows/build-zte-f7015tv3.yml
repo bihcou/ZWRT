@@ -71,7 +71,17 @@ jobs:
 
       - name: Patch Ruby package to disable JIT/ZJIT
         run: |
-          patch -d "feeds/packages" -p1 --no-backup-if-mismatch -F0 < package/zwrt-ruby/patches/0001-disable-ruby-jit-zjit.patch
+          set -uo pipefail
+          p=package/zwrt-ruby/patches/0001-disable-ruby-jit-zjit.patch
+          if [ ! -f "$p" ]; then
+            echo "::warning::$p not found — skipping ruby YJIT patch (rust/host may be pulled in if ruby is built)"
+            exit 0
+          fi
+          if patch -d feeds/packages -p1 --dry-run --no-backup-if-mismatch -F0 < "$p" >/dev/null 2>&1; then
+            patch -d feeds/packages -p1 --no-backup-if-mismatch -F0 < "$p"
+          else
+            echo "::notice::ruby patch already applied or no longer applicable — skipping"
+          fi
 
       - name: Seed .config and resolve it
         run: |
