@@ -2198,8 +2198,12 @@ static int nnp_ft_4in6_peer_acquire_locked(struct nnp_kmod_priv *vpriv,
 	unsigned int i;
 	int rc;
 
-	if (!st || !vpriv->v2_drv || !vpriv->v2_drv->fw_loaded)
-		return -EINVAL;
+	if (!st || !vpriv->v2_drv || !vpriv->v2_drv->fw_loaded) {
+		/* DIAG(pppoe-einval): 原为 -EINVAL，仅换 errno 便于指认 */
+		pr_info_ratelimited("nnp_diag: 4in6 peer acquire before fw_loaded st=%d drv=%d\n",
+				    st != NULL, vpriv->v2_drv != NULL);
+		return -ENODEV;
+	}
 	for (i = 0U; i < ARRAY_SIZE(st->tnl_4in6_peers); ++i) {
 		if (st->tnl_4in6_peers[i].active) {
 			if (memcmp(st->tnl_4in6_peers[i].src6, src6, 16U) == 0 &&
@@ -2766,8 +2770,12 @@ static int nnp_parse_cls_rule_ctx(struct nnp_kmod_priv *vpriv,
 
 		flow_rule_match_pppoe(rule, &ppp);
 		pa->in_pppoe_sid = ntohs(ppp.key->session_id);
-		if (pa->in_pppoe_sid == 0x0000U || pa->in_pppoe_sid == 0xffffU)
-			return -EINVAL;
+		if (pa->in_pppoe_sid == 0x0000U || pa->in_pppoe_sid == 0xffffU) {
+			/* DIAG(pppoe-einval): 原为 -EINVAL，仅换 errno 便于指认 */
+			pr_info_ratelimited("nnp_diag: pppoe dissector sid invalid sid=%u ifidx=%d\n",
+					    (unsigned int)pa->in_pppoe_sid, in_ifindex);
+			return -ENODATA;
+		}
 		pa->has_in_pppoe = true;
 	}
 	if (flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_IP)) {
@@ -3215,6 +3223,13 @@ static int nnp_parse_cls_rule_ctx(struct nnp_kmod_priv *vpriv,
 		pa->wifi_tag16 |= (ul_wcid12 & NNP_FLOW_WIFI_WCID_MASK) |
 				  NNP_FLOW_WIFI_IN;
 	}
+
+	/* DIAG(pppoe-einval): 解析成功时的关键上下文，便于和失败侧对齐 */
+	pr_info_ratelimited("nnp_diag: parse ok ifidx=%d pppoe=%d sid=%u vid=%u proto=%u sport=%u dport=%u\n",
+			    in_ifindex, (int)pa->has_in_pppoe,
+			    (unsigned int)pa->in_pppoe_sid, (unsigned int)pa->vid,
+			    (unsigned int)pa->ip_proto, (unsigned int)pa->sport,
+			    (unsigned int)pa->dport);
 
 	*out_needs_nh = needs_nh;
 	return 0;
