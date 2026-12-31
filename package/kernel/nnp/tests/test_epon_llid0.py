@@ -80,6 +80,14 @@ static int encode(const struct nnp_nh_spec *nh)
     return rc;
 }
 
+/* diag 分支把 SDT4 邻居编译原本单一的 -EINVAL 按门拆成多个 errno，
+ * 这里只要求仍被拒绝，不固定具体取值（master 上仍是 -EINVAL）。
+ */
+static int rejected(int rc)
+{
+    return rc == -EINVAL || rc == -ENODEV || rc == -EADDRINUSE;
+}
+
 int main(void)
 {
     const u8 epon[] = {NNP_PON_MODE_10GEPON_ASYM, NNP_PON_MODE_EPON, NNP_PON_MODE_10GEPON_SYM};
@@ -95,7 +103,7 @@ int main(void)
     drv.pon.present_in_fw = true;
     unset.dst_port6 = 6;
     unset.pon_uplink = 1;
-    assert(encode(&unset) == -EINVAL);
+    assert(rejected(encode(&unset)));
     assert(drv_prepare_pon_nh_if_needed(&drv, &unset) == -ENOENT);
     for (unsigned m = 0; m < sizeof(epon); m++) {
         p.pon_mode = epon[m];
@@ -112,22 +120,22 @@ int main(void)
     p.default_qid = 15;
     assert(!parse(&ctx, &nh) && !encode(&nh));
     nh.pon_qid9 = 16;
-    assert(encode(&nh) == -EINVAL);
+    assert(rejected(encode(&nh)));
     assert(!parse(&ctx, &nh));
     nh.pon_gem_id = 1;
-    assert(encode(&nh) == -EINVAL);
+    assert(rejected(encode(&nh)));
     p.default_tcont = 1;
-    assert(!parse(&ctx, &nh) && encode(&nh) == -EINVAL);
+    assert(!parse(&ctx, &nh) && rejected(encode(&nh)));
     p.default_tcont = p.default_qid = 0;
     assert(!parse(&ctx, &nh) && !encode(&nh));
     nh.woe_routed = 1;
-    assert(encode(&nh) == -EINVAL);
+    assert(rejected(encode(&nh)));
     nh.woe_routed = 0;
     nh.dst_port6 = 1;
-    assert(encode(&nh) == -EINVAL);
+    assert(rejected(encode(&nh)));
     nh.dst_port6 = 6;
     nh.pon_qid9 = 512;
-    assert(encode(&nh) == -EINVAL);
+    assert(rejected(encode(&nh)));
 
     for (unsigned m = 0; m < sizeof(itu); m++) {
         p.pon_mode = itu[m];
@@ -154,7 +162,7 @@ int main(void)
     assert(parse(&ctx, &nh) == -ENOENT);
     drv.pon.uapi_flows[0].valid = 1;
     drv.pon.uapi_flows[0].gem_id16 = 0;
-    assert(!parse(&ctx, &nh) && encode(&nh) == -EINVAL);
+    assert(!parse(&ctx, &nh) && rejected(encode(&nh)));
     puts("PASS EPON LLID 0..7, ITU GEM guards, queue, WOE, non-DDR and VLAN fallback");
 }
 '''
