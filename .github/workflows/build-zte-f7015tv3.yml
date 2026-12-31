@@ -11,11 +11,6 @@ on:
         description: "Also upload the package archive (ipk/apk)"
         type: boolean
         default: false
-  push:
-    # 任何 push 到 nnp 都重编 F7015TV3（固件随上游同步自动出包）
-    branches:
-      - nnp
-
 permissions:
   contents: read
 

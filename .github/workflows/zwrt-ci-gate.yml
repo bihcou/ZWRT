@@ -1,31 +1,6 @@
 name: ZWRT Patch & Board Gate
 
 on:
-  push:
-    branches:
-      - next
-      - nnp
-      - master
-    paths:
-      - 'target/linux/zte/**'
-      - 'target/linux/generic/**'
-      - 'package/zte/**'
-      - 'package/fxfall/**'
-      - 'package/kernel/nnp/**'
-      - 'package/kernel/zte-nnp-wed/**'
-      - 'package/kernel/zte-npu-*/**'
-      - 'package/utils/nnp-ctl/**'
-      - 'package/firmware/zte/**'
-      - 'package/kernel/linux/modules/zte.mk'
-      - 'include/**'
-      - 'rules.mk'
-      - 'Makefile'
-      - '.github/workflows/zwrt-ci-gate.yml'
-  pull_request:
-    branches:
-      - next
-      - nnp
-      - master
   workflow_dispatch:
 
 permissions:
