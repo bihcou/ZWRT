@@ -18,10 +18,6 @@ on:
           - all
           - d840l
           - f7015tv3
-  push:
-    branches:
-      - FCM
-
 permissions:
   contents: read
 

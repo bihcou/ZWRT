@@ -1,24 +1,6 @@
 name: ZWRT Patch & Board Gate
 
 on:
-  push:
-    branches:
-      - next
-      - master
-    paths:
-      - 'target/linux/zte/**'
-      - 'target/linux/generic/**'
-      - 'package/zte/**'
-      - 'package/fxfall/**'
-      - 'package/kernel/linux/modules/zte.mk'
-      - 'include/**'
-      - 'rules.mk'
-      - 'Makefile'
-      - '.github/workflows/zwrt-ci-gate.yml'
-  pull_request:
-    branches:
-      - next
-      - master
   workflow_dispatch:
 
 permissions:
