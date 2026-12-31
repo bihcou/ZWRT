@@ -48,14 +48,6 @@ on:
         required: false
         default: ""
         type: string
-  push:
-    paths:
-      - "oaf/**"
-      - ".github/workflows/build-oaf-db.yml"
-      - "package/zte/sqm-npu-policy/scripts/compile-oaf-db.py"
-      - "package/zte/sqm-npu-policy/scripts/import-openappfilter.py"
-      - "package/zte/luci-app-zte-sqm/tools/gen-app-icons.py"
-
 permissions:
   contents: read
 
