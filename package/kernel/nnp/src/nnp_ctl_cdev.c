@@ -2406,6 +2406,14 @@ static int nnp_dbg_pon_status_show(struct seq_file *m, void *v)
 	seq_printf(m, "ploam_rx=%u ploam_tx=%u omci_rx=%u omci_tx=%u irq=%llu\n",
 		   pon->ploam_rx_cnt, pon->ploam_tx_cnt,
 		   pon->omci_rx_cnt, pon->omci_tx_cnt, pon->irq_cnt);
+	{
+		u64 echo_drops;
+
+		spin_lock_bh(&pon->echo_lock);
+		echo_drops = pon->echo_drops;
+		spin_unlock_bh(&pon->echo_lock);
+		seq_printf(m, "echo_drops=%llu\n", echo_drops);
+	}
 	return 0;
 }
 DEFINE_SHOW_ATTRIBUTE(nnp_dbg_pon_status);
