@@ -7,6 +7,8 @@
  * Every function strictly `< 512B` AArch64 stack frame (`-Wframe-larger-than=512`),
  * `-Wall -Wextra -Werror -pedantic` zero warnings.
  */
+#include <linux/printk.h>
+
 #include "nnp_xlate.h"
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -147,20 +149,36 @@ int nnp_xlate_validate_nh_spec(const struct nnp_nh_spec *nh)
 	 * (`0=KEEP` and `3=MANGLE` are rejected so `MC-THM-02` `0 x 0x0408` never
 	 * reads stale ingress L2 tags!).
 	 */
+	/* DIAG(pppoe-einval): 下面四个门原本都 -EINVAL，各换独立 errno 便于指认 */
 	if (nh->rewrite_mac == 0U ||
-	    (nh->vlan_op != 1U && nh->vlan_op != 2U))
-		return -EINVAL;
+	    (nh->vlan_op != 1U && nh->vlan_op != 2U)) {
+		pr_info_ratelimited("nnp_diag: nh_spec l2 invalid rewrite_mac=%u vlan_op=%u\n",
+				    (unsigned int)nh->rewrite_mac,
+				    (unsigned int)nh->vlan_op);
+		return -EBADMSG;
+	}
 	if (!xl_is_legal_port(nh->dst_port6) &&
-	    !(nh->pon_uplink && nh->dst_port6 == 0U))
-		return -EINVAL;
+	    !(nh->pon_uplink && nh->dst_port6 == 0U)) {
+		pr_info_ratelimited("nnp_diag: nh_spec dst_port6 illegal port6=%u pon_uplink=%u\n",
+				    (unsigned int)nh->dst_port6,
+				    (unsigned int)nh->pon_uplink);
+		return -ENXIO;
+	}
 	if ((nh->dmac[0] | nh->dmac[1] | nh->dmac[2] |
 	     nh->dmac[3] | nh->dmac[4] | nh->dmac[5]) == 0U ||
-	    (nh->dmac[0] & 0x01U) != 0U)
-		return -EINVAL;
+	    (nh->dmac[0] & 0x01U) != 0U) {
+		/* PPPoE 对端（BBA）MAC 解析不到时会命中这里 */
+		pr_info_ratelimited("nnp_diag: nh_spec dmac invalid dmac=%pM port6=%u\n",
+				    nh->dmac, (unsigned int)nh->dst_port6);
+		return -ENETUNREACH;
+	}
 	if ((nh->smac[0] | nh->smac[1] | nh->smac[2] |
 	     nh->smac[3] | nh->smac[4] | nh->smac[5]) == 0U ||
-	    (nh->smac[0] & 0x01U) != 0U)
-		return -EINVAL;
+	    (nh->smac[0] & 0x01U) != 0U) {
+		pr_info_ratelimited("nnp_diag: nh_spec smac invalid smac=%pM port6=%u\n",
+				    nh->smac, (unsigned int)nh->dst_port6);
+		return -EHOSTUNREACH;
+	}
 	return 0;
 }
 
