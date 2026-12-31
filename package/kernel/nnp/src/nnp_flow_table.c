@@ -11,9 +11,15 @@
 #include "nnp_fw_hal.h"
 
 #ifdef __KERNEL__
+#include <linux/printk.h>
 #include <linux/string.h>
+
+/* DIAG(pppoe-einval): 仅内核构建打印，宿主 C11 单测构建为空实现 */
+#define NNP_FT_DIAG(fmt, ...) \
+	pr_info_ratelimited("nnp_diag: " fmt, ##__VA_ARGS__)
 #else
 #include <string.h>
+#define NNP_FT_DIAG(fmt, ...) do { } while (0)
 #endif
 
 static uint32_t nnp_ft_le32_mem(uint32_t v)
@@ -113,8 +119,13 @@ int nnp_ft_compile_l2_encap_actions(const struct nnp_ft_l2_action_acc *acc,
 	bool need;
 
 	if (!acc || !out_nh_spec || !out_needs_nh ||
-	    (dst_hw_port > 6U && !(dst_hw_port >= 49U && dst_hw_port <= 51U)))
-		return -EINVAL;
+	    (dst_hw_port > 6U && !(dst_hw_port >= 49U && dst_hw_port <= 51U))) {
+		/* DIAG(pppoe-einval): 原为 -EINVAL，仅换 errno 便于指认 */
+		NNP_FT_DIAG("encap: bad arg dst_port=%u acc=%d out_nh=%d needs_nh=%d\n",
+			    (unsigned int)dst_hw_port, acc != NULL,
+			    out_nh_spec != NULL, out_needs_nh != NULL);
+		return -ENXIO;
+	}
 
 	/*
 	 * W3-G56 (`FG-133` / `M1c`): Lift previous conservative `vlan_push_cnt > 1`
@@ -137,8 +148,14 @@ int nnp_ft_compile_l2_encap_actions(const struct nnp_ft_l2_action_acc *acc,
 		if (in_tpid != 0x8100U)
 			return -EOPNOTSUPP;
 		if (acc->inner_vlan_vid == 0U || acc->inner_vlan_vid >= 0x0fffU ||
-		    acc->inner_vlan_prio > 7U)
-			return -EINVAL;
+		    acc->inner_vlan_prio > 7U) {
+			/* DIAG(pppoe-einval): 原为 -EINVAL，仅换 errno 便于指认 */
+			NNP_FT_DIAG("encap: bad inner c-vlan vid=%u prio=%u tpid=0x%04x\n",
+				    (unsigned int)acc->inner_vlan_vid,
+				    (unsigned int)acc->inner_vlan_prio,
+				    (unsigned int)in_tpid);
+			return -ERANGE;
+		}
 
 		if (acc->vlan_pop_cnt == 1U) {
 			/* POP ingress tag + PUSH inner + PUSH outer = MANGLE + 1 PUSH -> unsupported asymmetric QinQ mangle */
@@ -165,17 +182,39 @@ int nnp_ft_compile_l2_encap_actions(const struct nnp_ft_l2_action_acc *acc,
 		if (tpid != 0x8100U && tpid != 0x88a8U)
 			return -EOPNOTSUPP;
 		if (acc->vlan_vid == 0U || acc->vlan_vid >= 0x0fffU ||
-		    acc->vlan_prio > 7U)
-			return -EINVAL;
+		    acc->vlan_prio > 7U) {
+			/* DIAG(pppoe-einval): 原为 -EINVAL，仅换 errno 便于指认 */
+			NNP_FT_DIAG("encap: bad vlan vid=%u prio=%u tpid=0x%04x vop=%u\n",
+				    (unsigned int)acc->vlan_vid,
+				    (unsigned int)acc->vlan_prio,
+				    (unsigned int)tpid, (unsigned int)vop);
+			return -ERANGE;
+		}
 	}
 
 	/* RFC 2516 §4: Session ID 0x0000 (discovery) & 0xffff (reserved) are illegal */
 	if (acc->pppoe_push_cnt) {
-		if (acc->pppoe_sid == 0x0000U || acc->pppoe_sid == 0xffffU)
-			return -EINVAL;
+		if (acc->pppoe_sid == 0x0000U || acc->pppoe_sid == 0xffffU) {
+			/* DIAG(pppoe-einval): 原为 -EINVAL，仅换 errno 便于指认 */
+			NNP_FT_DIAG("encap: pppoe sid illegal sid=%u dst_port=%u vlan_push=%u vlan_pop=%u vlan_mangle=%u\n",
+				    (unsigned int)acc->pppoe_sid,
+				    (unsigned int)dst_hw_port,
+				    (unsigned int)acc->vlan_push_cnt,
+				    (unsigned int)acc->vlan_pop_cnt,
+				    (unsigned int)acc->vlan_mangle_cnt);
+			return -ENODATA;
+		}
 		/* PPPoE session framing requires valid L2 peer/local MAC rewrite */
-		if (!acc->rewrite_mac)
-			return -EINVAL;
+		if (!acc->rewrite_mac) {
+			/* DIAG(pppoe-einval): 原为 -EINVAL，仅换 errno 便于指认 */
+			NNP_FT_DIAG("encap: pppoe needs mac rewrite sid=%u dst_port=%u vlan_push=%u vlan_pop=%u vlan_mangle=%u\n",
+				    (unsigned int)acc->pppoe_sid,
+				    (unsigned int)dst_hw_port,
+				    (unsigned int)acc->vlan_push_cnt,
+				    (unsigned int)acc->vlan_pop_cnt,
+				    (unsigned int)acc->vlan_mangle_cnt);
+			return -EBADMSG;
+		}
 		push_bytes += 8U;
 	}
 
