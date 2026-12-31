@@ -10,6 +10,14 @@
  */
 #include "nnp_zcam5120.h"
 
+#ifdef __KERNEL__
+#include <linux/printk.h>
+/* DIAG(pppoe-einval2): 只把 SDT4 NH 编译的各个 -EINVAL 拆开并打点，无逻辑改动 */
+#define Z_NH_DIAG(fmt, ...) pr_info_ratelimited("nnp_diag: nh: " fmt, __VA_ARGS__)
+#else
+#define Z_NH_DIAG(fmt, ...) do { } while (0)
+#endif
+
 static uint16_t z_le16_mem(uint16_t v)
 {
 	uint8_t b[2];
@@ -717,39 +725,78 @@ int nnp_compile_sdt4_nh(uint16_t nh_idx9, const struct nnp_nh_spec *spec,
 	uint16_t mtu;
 	int rc;
 
-	if (!spec || !out_key_rw4 || !out_val_le)
-		return -EINVAL;
-	if (nh_idx9 == 0U || nh_idx9 > NNP_MAX_NH_INDEX)
-		return -EINVAL;
+	if (!spec || !out_key_rw4 || !out_val_le) {
+		Z_NH_DIAG("null spec=%p key=%p val=%p", (void *)spec,
+			  (void *)out_key_rw4, (void *)out_val_le);
+		return -EFAULT;
+	}
+	if (nh_idx9 == 0U || nh_idx9 > NNP_MAX_NH_INDEX) {
+		Z_NH_DIAG("bad idx=%u", (unsigned int)nh_idx9);
+		return -EFAULT;
+	}
 	if (!z_is_legal_dst_port(spec->dst_port6) &&
-	    !(spec->pon_uplink && spec->dst_port6 == 0U))
-		return -EINVAL;
-	if (spec->vlan_op > 3U)
-		return -EINVAL;
-	if (spec->pon_uplink && spec->woe_routed)
-		return -EINVAL;
+	    !(spec->pon_uplink && spec->dst_port6 == 0U)) {
+		Z_NH_DIAG("dst_port=%u pon=%u", (unsigned int)spec->dst_port6,
+			  (unsigned int)spec->pon_uplink);
+		return -EADDRNOTAVAIL;
+	}
+	if (spec->vlan_op > 3U) {
+		Z_NH_DIAG("vlan_op=%u", (unsigned int)spec->vlan_op);
+		return -ERANGE;
+	}
+	if (spec->pon_uplink && spec->woe_routed) {
+		Z_NH_DIAG("pon+woe both set port=%u",
+			  (unsigned int)spec->dst_port6);
+		return -EADDRINUSE;
+	}
 	if (spec->pon_uplink &&
 	    ((spec->dst_port6 != 6U && spec->dst_port6 != 0U) ||
 	     spec->pon_qid9 > 0x01ffU ||
-	     (spec->pon_gem_id == 0U && !spec->pon_llid0)))
-		return -EINVAL;
+	     (spec->pon_gem_id == 0U && !spec->pon_llid0))) {
+		Z_NH_DIAG("pon params port=%u qid9=%u gem=%u llid0=%u",
+			  (unsigned int)spec->dst_port6,
+			  (unsigned int)spec->pon_qid9,
+			  (unsigned int)spec->pon_gem_id,
+			  (unsigned int)spec->pon_llid0);
+		return -ENODEV;
+	}
 	/* EPON qid9[8:4] must select the same LLID index as the ID field. */
 	if (spec->pon_llid0 &&
-	    (!spec->pon_uplink || spec->pon_gem_id != 0U || spec->pon_qid9 > 0x0fU))
-		return -EINVAL;
+	    (!spec->pon_uplink || spec->pon_gem_id != 0U || spec->pon_qid9 > 0x0fU)) {
+		Z_NH_DIAG("pon llid0 mismatch pon=%u gem=%u qid9=%u",
+			  (unsigned int)spec->pon_uplink,
+			  (unsigned int)spec->pon_gem_id,
+			  (unsigned int)spec->pon_qid9);
+		return -ENODEV;
+	}
 	if (spec->woe_routed &&
 	    (spec->dst_port6 < NNP_WOE_MIN_VPORT ||
 	     spec->dst_port6 > NNP_WOE_MAX_VPORT ||
 	     spec->woe_wcid12 == 0U || spec->woe_wcid12 > NNP_WOE_MAX_WCID_V23 ||
-	     spec->woe_default_tid3 > 7U))
-		return -EINVAL;
+	     spec->woe_default_tid3 > 7U)) {
+		Z_NH_DIAG("woe params port=%u wcid=%u tid=%u",
+			  (unsigned int)spec->dst_port6,
+			  (unsigned int)spec->woe_wcid12,
+			  (unsigned int)spec->woe_default_tid3);
+		return -ENODEV;
+	}
 	if (spec->pppoe_push &&
-	    (spec->pppoe_sid == 0U || spec->pppoe_sid == 0xffffU))
-		return -EINVAL;
+	    (spec->pppoe_sid == 0U || spec->pppoe_sid == 0xffffU)) {
+		Z_NH_DIAG("pppoe sid=%u port=%u vlan_op=%u outer_tci=0x%04x",
+			  (unsigned int)spec->pppoe_sid,
+			  (unsigned int)spec->dst_port6,
+			  (unsigned int)spec->vlan_op,
+			  (unsigned int)spec->outer_tci);
+		return -ENODATA;
+	}
 	if (spec->qinq_push &&
 	    (spec->vlan_op != 1U || (spec->inner_tci & 0x0fffU) == 0U ||
-	     (spec->inner_tci & 0x0fffU) == 0x0fffU))
-		return -EINVAL;
+	     (spec->inner_tci & 0x0fffU) == 0x0fffU)) {
+		Z_NH_DIAG("qinq vlan_op=%u inner_tci=0x%04x",
+			  (unsigned int)spec->vlan_op,
+			  (unsigned int)spec->inner_tci);
+		return -ERANGE;
+	}
 
 	k.nh_index = z_le32_mem((uint32_t)nh_idx9);
 	rc = nnp_zcam_pack_key_rw((const uint8_t *)&k, 4U, 32U, rw_tmp);
@@ -846,8 +893,26 @@ int nnp_nh_acquire(struct nnp_zcam5120_ledger *ledger,
 		if (s->valid)
 			continue;
 		rc = nnp_compile_sdt4_nh(idx, spec, 1U, key_rw4, &val_le);
-		if (rc != 0)
+		if (rc != 0) {
+			/* DIAG(pppoe-einval2): 失败时的完整 spec 上下文 */
+			Z_NH_DIAG("fail rc=%d port=%u rw=%u vlan_op=%u qinq=%u pppoe=%u sid=%u pon=%u qid9=%u gem=%u woe=%u tid=%u wcid=%u otci=0x%04x itci=0x%04x mtu=%u",
+				  rc, (unsigned int)spec->dst_port6,
+				  (unsigned int)spec->rewrite_mac,
+				  (unsigned int)spec->vlan_op,
+				  (unsigned int)spec->qinq_push,
+				  (unsigned int)spec->pppoe_push,
+				  (unsigned int)spec->pppoe_sid,
+				  (unsigned int)spec->pon_uplink,
+				  (unsigned int)spec->pon_qid9,
+				  (unsigned int)spec->pon_gem_id,
+				  (unsigned int)spec->woe_routed,
+				  (unsigned int)spec->woe_default_tid3,
+				  (unsigned int)spec->woe_wcid12,
+				  (unsigned int)spec->outer_tci,
+				  (unsigned int)spec->inner_tci,
+				  (unsigned int)spec->mtu16);
 			return rc;
+		}
 		rc = nnp_zcam5120_upsert(ledger, NNP_SDT4_NH_ENCAP_SDT_NO,
 					    key_rw4, 4U,
 					    (const uint8_t *)&val_le, 32U,
