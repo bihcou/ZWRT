@@ -1,6 +1,6 @@
 name: Build ZTE G100 NoWiFi image
 
-# Manual + master-push build for the ZTE ZXHN G100 NoWiFi profile
+# Manual-only build for the ZTE ZXHN G100 NoWiFi profile
 # (`zte_g100-nowifi`, ZX279132 / project-132SG, 512 MiB SPI-NAND).
 #
 # The seed is the 3-line profile stub below; feeds + `make defconfig` resolve it
@@ -24,10 +24,6 @@ on:
         description: "Also upload the package archive (ipk/apk)"
         type: boolean
         default: false
-  push:
-    # 任何 push 到 master 都重编 G100 NoWiFi（固件随上游同步自动出包）
-    branches:
-      - master
 
 permissions:
   contents: read
