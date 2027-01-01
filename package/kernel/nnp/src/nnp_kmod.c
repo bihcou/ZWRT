@@ -206,6 +206,23 @@ static bool hw_flow_offload = true;
 module_param(hw_flow_offload, bool, 0644);
 MODULE_PARM_DESC(hw_flow_offload, "Enable Linux TC_SETUP_FT 5,120-cell ZCAM flow offload (default: true)");
 
+/*
+ * ZX279133 silicon quirk (SK-D840L, master build): an offloaded flow whose
+ * `SDT 4` next-hop pushes a PPPoE header only egresses correctly when the
+ * flow W0 bit 23 (`NNP_FLOW_W0_WIRETAP_MIRROR`, "0-extra-ZCAM fastpath
+ * mirror") is set.  With the bit clear the silicon tramples the
+ * PPPoE/VLAN encapsulation on the uplink and TCP collapses (~52KB then
+ * hangs) while `ping` still works because ICMP is never offloaded.
+ * Runtime A/B on the device: no wiretap rule -> 52KB/40s, any wiretap
+ * rule lit (which sets the same bit) -> 20MB/1.5s and `active_v4` keeps
+ * growing, so the silicon still forwards; only the encapsulation was bad.
+ * Setting the bit costs one CPU mirror copy per offloaded uplink frame.
+ */
+static bool pppoe_mirror_quirk = true;
+module_param(pppoe_mirror_quirk, bool, 0644);
+MODULE_PARM_DESC(pppoe_mirror_quirk,
+		 "ZX279133: force the WIRETAP_MIRROR w0 bit on PPPoE-push offload flows (default: true)");
+
 static bool fg082_keep_clk_floor = true;
 module_param(fg082_keep_clk_floor, bool, 0644);
 MODULE_PARM_DESC(fg082_keep_clk_floor,
@@ -234,6 +251,11 @@ MODULE_PARM_DESC(initial_mode,
 bool nnp_pon_param_disable_tx(void)
 {
 	return READ_ONCE(disable_tx);
+}
+
+bool nnp_flow_param_pppoe_mirror_quirk(void)
+{
+	return READ_ONCE(pppoe_mirror_quirk);
 }
 
 int nnp_pon_param_initial_mode(void)

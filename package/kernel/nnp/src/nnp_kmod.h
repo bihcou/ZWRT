@@ -816,6 +816,7 @@ int nnp_ddr_ext_upsert_locked(struct nnp_kmod_priv *vpriv, u64 ext_cookie,
 			      const u8 *resp_le, u8 row_bytes,
 			      u32 *out_age_idx, bool *out_in_ddr);
 int nnp_ddr_ext_del_locked(struct nnp_kmod_priv *vpriv, u64 ext_cookie);
+bool nnp_flow_param_pppoe_mirror_quirk(void);
 int nnp_flow_offload_init(struct nnp_kmod_priv *vpriv, bool enabled);
 void nnp_flow_offload_fini(struct nnp_kmod_priv *vpriv);
 void nnp_flow_stat_notify_hw_reset(struct nnp_kmod_priv *vpriv);

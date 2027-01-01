@@ -3293,7 +3293,9 @@ static int nnp_commit_v4_ddr_fast(struct nnp_kmod_priv *vpriv,
 	struct flow_match_ipv4_addrs v4;
 	u32 feat_mask = vpriv->v2_drv->sdt0_mgr.active_feat_mask[pa->in_port];
 	bool mirror = ((feat_mask & NNP_FEAT_WIRETAP) != 0U) &&
-		      (vpriv->v2_drv->wiretap_rules_installed > 0U);
+		      ((vpriv->v2_drv->wiretap_rules_installed > 0U) ||
+		       (opt_nh->pppoe_push &&
+			nnp_flow_param_pppoe_mirror_quirk()));
 	u32 stat_key0 = 0U;
 	u16 stat_id16 = NNP_STAT_NONE, stat_grp16 = NNP_STAT_NONE;
 	u8 plcr_slot8 = NNP_PLCR_SLOT_NONE;
@@ -3421,7 +3423,9 @@ static int nnp_commit_cls_flow_locked(struct nnp_kmod_priv *vpriv,
 	const struct nnp_nh_spec *opt_nh = &vpriv->v2_ft->v2_nh_scratch;
 	u32 feat_mask = vpriv->v2_drv->sdt0_mgr.active_feat_mask[pa->in_port];
 	bool mirror = ((feat_mask & NNP_FEAT_WIRETAP) != 0U) &&
-		      (vpriv->v2_drv->wiretap_rules_installed > 0U);
+		      ((vpriv->v2_drv->wiretap_rules_installed > 0U) ||
+		       (opt_nh->pppoe_push &&
+			nnp_flow_param_pppoe_mirror_quirk()));
 	u32 stat_key0 = 0U;
 	u16 stat_id16 = NNP_STAT_NONE, stat_grp16 = NNP_STAT_NONE;
 	u8 plcr_slot8 = NNP_PLCR_SLOT_NONE;
