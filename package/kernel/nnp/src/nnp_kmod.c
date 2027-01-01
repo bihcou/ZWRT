@@ -207,21 +207,28 @@ module_param(hw_flow_offload, bool, 0644);
 MODULE_PARM_DESC(hw_flow_offload, "Enable Linux TC_SETUP_FT 5,120-cell ZCAM flow offload (default: true)");
 
 /*
- * ZX279133 silicon quirk (SK-D840L, master build): an offloaded flow whose
- * `SDT 4` next-hop pushes a PPPoE header only egresses correctly when the
- * flow W0 bit 23 (`NNP_FLOW_W0_WIRETAP_MIRROR`, "0-extra-ZCAM fastpath
- * mirror") is set.  With the bit clear the silicon tramples the
- * PPPoE/VLAN encapsulation on the uplink and TCP collapses (~52KB then
- * hangs) while `ping` still works because ICMP is never offloaded.
- * Runtime A/B on the device: no wiretap rule -> 52KB/40s, any wiretap
- * rule lit (which sets the same bit) -> 20MB/1.5s and `active_v4` keeps
- * growing, so the silicon still forwards; only the encapsulation was bad.
- * Setting the bit costs one CPU mirror copy per offloaded uplink frame.
+ * Opt-in workaround for an observed EPON PPPoE egress failure: on SK-D840L
+ * (ZX279133, EPON uplink on `pon.41`) an offloaded flow whose `SDT 4`
+ * next-hop pushes a PPPoE header only egressed correctly when flow W0 bit
+ * 23 (`NNP_FLOW_W0_WIRETAP_MIRROR`, "0-extra-ZCAM fastpath mirror") was
+ * set.  With the bit clear TCP collapsed (~52KB then hung) while `ping`
+ * still worked because ICMP is never offloaded.  Runtime A/B: no wiretap
+ * rule -> 52KB/40s, any wiretap rule lit (which makes the driver set the
+ * same bit) -> 20MB/1.5s with `active_v4` still growing.
+ *
+ * Kept OFF by default: the bit is generic (`nnp_manifest.c` ships
+ * `pppoe`/`wiretap` enabled by default on ZX279132 and ZX279133, and both
+ * decision sites only test the ingress feature mask plus `pppoe_push`, with
+ * no chip, outgoing PON port or EPON-mode condition), the corrected egress
+ * has not been confirmed on the wire yet, and every enabled flow pays one
+ * CPU mirror copy.  Enable per boot or at runtime to reproduce:
+ *   nnp.pppoe_mirror_quirk=1
+ *   echo 1 > /sys/module/nnp/parameters/pppoe_mirror_quirk
  */
-static bool pppoe_mirror_quirk = true;
+static bool pppoe_mirror_quirk;
 module_param(pppoe_mirror_quirk, bool, 0644);
 MODULE_PARM_DESC(pppoe_mirror_quirk,
-		 "ZX279133: force the WIRETAP_MIRROR w0 bit on PPPoE-push offload flows (default: true)");
+		 "Opt-in: force the WIRETAP_MIRROR w0 bit on PPPoE-push offload flows (default: false)");
 
 static bool fg082_keep_clk_floor = true;
 module_param(fg082_keep_clk_floor, bool, 0644);
