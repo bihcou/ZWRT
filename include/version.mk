@@ -93,6 +93,10 @@ $(subst &,\&,$(subst $(comma),\$(comma),$(subst ','\'',$(subst \,\\,$(1)))))
 endef
 #'
 
+# ZWRT local-only: build-date stamp, evaluated before VERSION_SED_SCRIPT below.
+# The logic lives in include/zwrt-version.mk, which upstream does not have.
+-include $(INCLUDE_DIR)/zwrt-version.mk
+
 VERSION_SED_SCRIPT:=$(SED) 's,%U,$(call sed_escape,$(VERSION_REPO)),g' \
 	-e 's,%V,$(call sed_escape,$(VERSION_NUMBER)),g' \
 	-e 's,%v,\L$(call sed_escape,$(subst $(space),_,$(VERSION_NUMBER))),g' \
